@@ -42,7 +42,6 @@ const REPLY_WINDOW = 10 * 60000; // ... per 10 minutes, per Discord account
 
 // Identity check (send code / verify code). State lives on the request itself (r.idCheck) and the result is stamped
 // on it (r.verifiedAt / verifiedBy / verifiedVia). The code only proves the requester controls the Discord account.
-const VERIFY_TTL_MS = 10 * 60000;
 const VERIFY_MAX_TRIES = 3;
 const VERIFY_RESEND_MS = 60000;
 const VERIFY_MAX_SENDS_PER_HOUR = 5;
@@ -53,7 +52,7 @@ const VERIFY_SEND_MSG = {
     limit: 'Too many codes were sent for this request in the last hour.',
     dm_failed: "The code couldn't be delivered (their Discord DMs may be closed).",
 };
-const VERIFY_FAIL_MSG = { expired: 'Invalid or expired code. Ask the support team to send a new one.', invalid: 'Invalid or expired code.', too_many: 'Too many wrong codes. That code is no longer valid, so ask the support team to send a new one.' };
+const VERIFY_FAIL_MSG = { expired: 'No code is waiting for this request. Ask the support team to send one.', invalid: 'That code is not correct.', too_many: 'Too many wrong codes. That code is no longer valid, so ask the support team to send a new one.' };
 
 const STATUS = {
     open:     { member: 'Open',                memberHint: 'Waiting for staff',         staff: 'Open' },
@@ -113,9 +112,9 @@ function registerRoutes(app, { getDb, getClient, isAdminRank, safeSave, sendDisc
     // ── Identity check: staff send a one-time code to the requester's Discord DMs ──
     const verifyState = (r) => {
         const c = r.idCheck;
-        const pending = !!(c && c.exp > Date.now());
+        const pending = !!c;
         return {
-            pending, expiresAt: pending ? c.exp : null, sentBy: pending ? c.by : null,
+            pending, expiresAt: null, sentBy: pending ? c.by : null,
             verified: !!r.verifiedAt, verifiedAt: r.verifiedAt || null, verifiedBy: r.verifiedBy || null, verifiedVia: r.verifiedVia || null,
             canSend: !!r.discordId,
         };
@@ -133,7 +132,7 @@ function registerRoutes(app, { getDb, getClient, isAdminRank, safeSave, sendDisc
             await user?.send({ embeds: [{
                 title: '🛡️ Identity check from the support team', color: 0x5865F2,
                 description: `**${noPing(by).slice(0, 80)}** from the support team asked to confirm it's really you on request **${r.id}**.\n\n` +
-                    `Your code: **\`${code}\`**\nIt expires <t:${Math.floor((t + VERIFY_TTL_MS) / 1000)}:R> and works once.\n\n` +
+                    `Your code: **\`${code}\`**\nIt does not expire and works once.\n\n` +
                     `**What to do:** type it on your request page (${threadUrl(r)}), or read it to the support member who is helping you.\n` +
                     `**If you didn't contact support or weren't contacted by them, don't use it.** Ignore this message.\n` +
                     `It doesn't change anything on your account. Never share it anywhere else.`,
@@ -144,7 +143,7 @@ function registerRoutes(app, { getDb, getClient, isAdminRank, safeSave, sendDisc
         if (!delivered) return { ok: false, reason: 'dm_failed' };
         sends.push(t);
         r.idCheckSends = sends;
-        r.idCheck = { hash: verifyHash(r, code), exp: t + VERIFY_TTL_MS, tries: 0, sentAt: t, by: String(by).slice(0, 80) };
+        r.idCheck = { hash: verifyHash(r, code), tries: 0, sentAt: t, by: String(by).slice(0, 80) };
         addEvent(r, `🛡️ Identity-check code sent to the requester's Discord DMs by ${by}.`);
         await safeSave();
         return { ok: true };
@@ -153,7 +152,7 @@ function registerRoutes(app, { getDb, getClient, isAdminRank, safeSave, sendDisc
     async function checkVerifyOtp(r, code, via) {
         const t = Date.now();
         const c = r.idCheck;
-        if (!c || c.exp < t) { r.idCheck = null; await safeSave(); return { ok: false, reason: 'expired' }; }
+        if (!c) return { ok: false, reason: 'expired' };
         c.tries += 1;
         const expected = Buffer.from(c.hash, 'hex');
         const actual = Buffer.from(verifyHash(r, String(code)), 'hex');

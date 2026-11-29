@@ -120,7 +120,7 @@
     <% if (verify && !verify.verified && verify.pending) { %>
     <form class="card" action="/support/security/<%= ticket.id %>/verify" method="POST"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><input type="hidden" name="key" value="<%= ticket.key %>">
         <h3 style="font-size:16px;margin-bottom:6px;">Enter your verification code</h3>
-        <p class="hint" style="margin-top:0;">The support team sent a 6-digit code to your Discord DMs to check it's really you. Type it here (it expires <%= new Date(verify.expiresAt).toLocaleTimeString('en-GB') %>), or read it to the support member who is helping you. Only use it if you opened this request or were contacted about it. This is not an unlock code.</p>
+        <p class="hint" style="margin-top:0;">The support team sent a 6-digit code to your Discord DMs to check it's really you. Type it here (it does not expire), or read it to the support member who is helping you. Only use it if you opened this request or were contacted about it. This is not an unlock code.</p>
         <label for="vc">6-digit code</label>
         <input type="text" id="vc" name="code" required inputmode="numeric" pattern="\d{6}" maxlength="8" autocomplete="one-time-code" placeholder="123456" style="max-width:200px;letter-spacing:.25em;font-family:monospace;font-size:18px;">
         <div class="actions"><button class="btn" type="submit">Verify</button></div>

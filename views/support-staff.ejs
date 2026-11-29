@@ -146,7 +146,7 @@
         <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;">
             <div style="flex:1;min-width:220px;font-size:13px;line-height:1.5;">
                 <% if (verify.verified) { %>&#9989; <b>Identity verified</b> <%= full(verify.verifiedAt) %>. Code sent by <%= verify.verifiedBy || 'support' %>; <%= verify.verifiedVia === 'website' ? 'the requester typed it on their request page.' : 'it was read back to the support team.' %>
-                <% } else if (verify.pending) { %>&#9203; <b>Code sent</b> by <%= verify.sentBy %>. Waiting for the requester to type it (expires <%= new Date(verify.expiresAt).toLocaleTimeString('en-GB') %>).
+                <% } else if (verify.pending) { %>&#9203; <b>Code sent</b> by <%= verify.sentBy %>. Waiting for the requester to type it.
                 <% } else { %>&#128737;&#65039; <b>Not verified yet.</b> Send a one-time code to the Discord account that opened this request. Only they can see it; you can't.
                 <% } %>
             </div>
@@ -154,7 +154,7 @@
                 <button class="btn" type="submit"><%= verify.verified ? 'Verify again' : (verify.pending ? 'Send a new code' : 'Send verification code') %></button>
             </form>
         </div>
-        <% if (verify.pending) { %>
+        <% if (!verify.verified) { %>
         <form method="POST" action="/settings/support/<%= r.id %>/verify-code" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:12px;">
             <input type="hidden" name="_csrf" value="<%= csrfToken %>">
             <label for="vcode" style="margin:0;">Code they read to you</label>

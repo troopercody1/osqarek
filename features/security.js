@@ -549,11 +549,11 @@ async function sendVerifyOtp(account, { by = 'the support team', ticketId = null
     if (s.idCheckSends.length >= VERIFY_MAX_SENDS_PER_HOUR) return { ok: false, reason: 'limit' };
 
     const code = String(crypto.randomInt(0, 1000000)).padStart(6, '0');
-    s.idCheck = { hash: verifyHash(account.id, code), exp: t + VERIFY_TTL_MS, tries: 0, sentAt: t, by: truncate(by, 80), ticketId: ticketId || null };
+    s.idCheck = { hash: verifyHash(account.id, code), tries: 0, sentAt: t, by: truncate(by, 80), ticketId: ticketId || null };
     const delivered = await dmUser(account.discordId, { embeds: [brandEmbed({
         title: '🛡️ Identity check from the support team',
         description: `**${truncate(by, 80)}** from the support team asked to confirm it's really you${ticketId ? ` on request **${ticketId}**` : ''}.\n\n` +
-            `Your code: **\`${code}\`**\nIt expires ${ts(t + VERIFY_TTL_MS, 'R')} and works once.\n\n` +
+            `Your code: **\`${code}\`**\nIt does not expire and works once.\n\n` +
             `**What to do:** type it on your support request page, or read it to the support member who is helping you with this request.\n` +
             `**If you didn't contact support or weren't contacted by them, don't use it.** Ignore this message and tell an owner.\n` +
             `This is not an unlock code and it doesn't change anything on your account. Never share it anywhere else.`,
@@ -571,7 +571,7 @@ async function checkVerifyOtp(account, code, { ticket = null, via = 'website' } 
     const s = sec(account);
     const t = now();
     const c = s.idCheck;
-    if (!c || c.exp < t) { s.idCheck = null; return { ok: false, reason: 'expired' }; }
+    if (!c) return { ok: false, reason: 'expired' };
     if (ticket && c.ticketId && c.ticketId !== ticket.id) return { ok: false, reason: 'expired' }; // the code was sent for another request
     c.tries += 1;
     const expected = Buffer.from(c.hash, 'hex');
@@ -599,14 +599,14 @@ async function checkVerifyOtp(account, code, { ticket = null, via = 'website' } 
     await persist();
     return { ok: false, reason: 'invalid' };
 }
-const VERIFY_FAIL_MSG = { expired: 'Invalid or expired code. Ask the support team to send a new one.', invalid: 'Invalid or expired code.', too_many: 'Too many wrong codes. That code is no longer valid, so ask the support team to send a new one.' };
+const VERIFY_FAIL_MSG = { expired: 'No code is waiting for this request. Ask the support team to send one.', invalid: 'That code is not correct.', too_many: 'Too many wrong codes. That code is no longer valid, so ask the support team to send a new one.' };
 
 // What the request pages show about the identity check.
 function verifyState(account, ticket) {
     const c = account ? sec(account).idCheck : null;
-    const pending = !!(c && c.exp > now() && (!c.ticketId || !ticket || c.ticketId === ticket.id));
+    const pending = !!(c && (!c.ticketId || !ticket || c.ticketId === ticket.id));
     return {
-        pending, expiresAt: pending ? c.exp : null, sentBy: pending ? c.by : null, sentAt: pending ? c.sentAt : null,
+        pending, expiresAt: null, sentBy: pending ? c.by : null, sentAt: pending ? c.sentAt : null,
         verified: !!(ticket && ticket.verifiedAt), verifiedAt: ticket?.verifiedAt || null, verifiedBy: ticket?.verifiedBy || null, verifiedVia: ticket?.verifiedVia || null,
         canSend: !!(account && account.discordId),
     };
@@ -893,6 +893,19 @@ function registerOwnerPage(ctx) {
         if (!r.ok) return back(res, 'err', VERIFY_SEND_MSG[r.reason] || 'Could not send the code.', dest);
         back(res, 'msg', `Verification code sent to the Discord account linked to ${account.username}. Ask them to type it on their request page.`, dest);
     });
+    // Owners only (guard): the owner types the code the member read back to them, on the request page.
+    app.post('/settings/security/verify-code/:id', guard, async (req, res) => {
+        const { ticket, kind } = findAnyTicket(req.params.id);
+        if (!ticket) return back(res, 'err', 'Request not found.');
+        const dest = kind === 'SS' ? `/settings/security/staff/${ticket.id}` : `/settings/security/ticket/${ticket.id}`;
+        const account = ctx.getAdminUsers().find((a) => a.id === ticket.accountId) || null;
+        if (!account) return back(res, 'err', 'That staff login no longer exists.', dest);
+        const code = String(req.body.code || '').replace(/\s+/g, '');
+        if (!/^\d{6}$/.test(code)) return back(res, 'err', 'The code is 6 digits.', dest);
+        const r = await checkVerifyOtp(account, code, { ticket, via: 'support' });
+        if (r.ok) return back(res, 'msg', 'Identity verified.', dest);
+        back(res, 'err', VERIFY_FAIL_MSG[r.reason] || VERIFY_FAIL_MSG.invalid, dest);
+    });
     // Owners only (guard): reveals one full Staff ID, on demand, and logs it. It is never rendered inline.
     app.post('/settings/security/ticket/:id/reveal-id', guard, async (req, res) => {
         const ticket = ticketOr404(req, res);
@@ -1027,7 +1040,7 @@ function describe(a) {
         (s.locked && s.otpBlocked ? '\n⚠️ Code-unlock disabled (3 wrong codes) — support must unlock' : '') +
         (s.locked ? `\nLocked ${ts(s.lockedAt)} by ${s.lockedBy || 'System'} — ${s.lockedReason || 'no reason'}` : '') +
         (s.unlockedAt ? `\nLast unlocked ${ts(s.unlockedAt)} by ${s.unlockedBy || 'unknown'}` : '') +
-        (s.idCheck && s.idCheck.exp > now() ? `\n⏳ Identity-check code sent ${ts(s.idCheck.sentAt)} by ${s.idCheck.by}, not entered yet` : '') +
+        (s.idCheck ? `\n⏳ Identity-check code sent ${ts(s.idCheck.sentAt)} by ${s.idCheck.by}, not entered yet` : '') +
         (s.idVerifiedAt ? `\n✅ Identity last verified ${ts(s.idVerifiedAt)} (${s.idVerifiedVia === 'website' ? 'member typed the code' : 'code read back to support'})` : '');
 }
 
@@ -1072,7 +1085,7 @@ const commands = {
             if (!a) return interaction.editReply('❌ No staff login or SEC-/SS- request matches that.');
             const r = await sendVerifyOtp(a, { by: user.tag, ticketId: ticket?.id || null });
             if (!r.ok) return interaction.editReply(`❌ ${VERIFY_SEND_MSG[r.reason] || 'Could not send the code.'}`);
-            return interaction.editReply(`📨 A 6-digit code was DM'd to the Discord account linked to **${a.username}**${ticket ? ` for **${ticket.id}**` : ''} (you can't see it, only they can). Ask them to type it on their request page, or to read it to you and then run \`/security verify-code\`. It expires in 10 minutes.`);
+            return interaction.editReply(`📨 A 6-digit code was DM'd to the Discord account linked to **${a.username}**${ticket ? ` for **${ticket.id}**` : ''} (you can't see it, only they can). Ask them to type it on their request page, or to read it to you and then run \`/security verify-code\`.`);
         }
         if (sub === 'verify-code') {
             const { account: a, ticket } = resolveTarget(options.getString('target'));

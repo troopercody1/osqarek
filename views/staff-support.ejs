@@ -174,7 +174,7 @@
         <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;">
             <div style="flex:1;min-width:220px;font-size:13px;line-height:1.5;">
                 <% if (verify.verified) { %>&#9989; <b>Identity verified</b> <%= new Date(verify.verifiedAt).toLocaleString('en-GB') %>. Code sent by <%= verify.verifiedBy || 'support' %>; <%= verify.verifiedVia === 'website' ? 'the member typed it on their request page.' : 'it was read back to the support team.' %>
-                <% } else if (verify.pending) { %>&#9203; <b>Code sent</b> by <%= verify.sentBy %>. Waiting for the member to type it (expires <%= new Date(verify.expiresAt).toLocaleTimeString('en-GB') %>).
+                <% } else if (verify.pending) { %>&#9203; <b>Code sent</b> by <%= verify.sentBy %>. Waiting for the member to type it (it does not expire).
                 <% } else { %>&#128737;&#65039; <b>Not verified yet.</b> Send a one-time code to the Discord account linked to this login. Only the real owner of that account can see it; you can't.
                 <% } %>
             </div>
@@ -182,12 +182,19 @@
                 <button class="btn alt" type="submit" <%= verify.canSend ? '' : 'disabled' %>><%= verify.verified ? 'Verify again' : (verify.pending ? 'Send a new code' : 'Send verification code') %></button>
             </form>
         </div>
-        <p class="hint"><%= verify.canSend ? 'They type the code on their request page, or read it to the bot support team, who confirm it with /security verify-code.' : 'No Discord account is linked to this login, so a code can\'t be sent.' %></p>
+        <% if (!verify.verified) { %>
+        <form action="/settings/security/verify-code/<%= ticket.id %>" method="POST" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:12px;"><input type="hidden" name="_csrf" value="<%= csrfToken %>">
+            <label for="vcode" style="margin:0;">Code they read to you</label>
+            <input type="text" id="vcode" name="code" inputmode="numeric" pattern="\d{6}" maxlength="8" autocomplete="off" placeholder="123456" required style="max-width:160px;letter-spacing:.2em;font-family:monospace;">
+            <button class="btn alt" type="submit">Verify code</button>
+        </form>
+        <% } %>
+        <p class="hint"><%= verify.canSend ? 'They type the code on their request page, or read it to you and you type it above (or the bot support team confirm it with /security verify-code).' : 'No Discord account is linked to this login, so a code can\'t be sent.' %></p>
     </div>
     <% } else if (verify && !verify.verified && verify.pending) { %>
     <form class="card" action="/support/staff/<%= ticket.id %>/verify" method="POST"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><input type="hidden" name="key" value="<%= ticket.key %>">
         <h3 style="font-size:16px;margin-bottom:6px;">Enter your verification code</h3>
-        <p class="hint" style="margin-top:0;">The support team sent a 6-digit code to your Discord DMs to check it's really you. Type it here (it expires <%= new Date(verify.expiresAt).toLocaleTimeString('en-GB') %>), or read it to the support member who is helping you. Only use it if you opened this request or were contacted about it.</p>
+        <p class="hint" style="margin-top:0;">The support team sent a 6-digit code to your Discord DMs to check it's really you. Type it here (it does not expire), or read it to the support member who is helping you. Only use it if you opened this request or were contacted about it.</p>
         <label for="vc">6-digit code</label>
         <input type="text" id="vc" name="code" required inputmode="numeric" pattern="\d{6}" maxlength="8" autocomplete="one-time-code" placeholder="123456" style="max-width:200px;letter-spacing:.25em;font-family:monospace;font-size:18px;">
         <div class="actions"><button class="btn" type="submit">Verify</button></div>
