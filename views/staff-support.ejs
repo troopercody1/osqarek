@@ -78,7 +78,7 @@
         <a class="topic" href="/support/staff/new?topic=<%= t.id %>">
             <span class="ic"><%= t.icon %></span><b><%= t.name %></b>
             <small><%= t.desc %></small>
-            <span class="pill <%= t.id === 'ownership' ? 'st-awaiting' : 'st-open' %>"><%= t.id === 'ownership' ? 'SS- · owners only' : 'SS-' %></span>
+            <span class="pill <%= t.id === 'ownership' ? 'st-awaiting' : (t.id === 'staffid' ? 'st-lock' : 'st-open') %>"><%= t.id === 'ownership' ? 'SS- · owners only' : (t.id === 'staffid' ? 'SEC-' : 'SS-') %></span>
         </a>
         <% }) %>
     </div>
@@ -100,7 +100,7 @@
 <% } else if (mode === 'form') { %>
     <div class="crumb"><a href="/support">Help Center</a> &rsaquo; <a href="/support/staff">Staff account</a> &rsaquo; <%= topic.name %></div>
     <h1><%= topic.icon %> <%= topic.name %></h1>
-    <p class="sub"><%= topic.desc %><% if (topic.id === 'ownership') { %> Only dashboard owners can read this request, and the owners are DM'd about it straight away.<% } %> Your request gets a reference like <b>SS-XXXXXX</b>.</p>
+    <p class="sub"><%= topic.desc %><% if (topic.id === 'ownership') { %> Only dashboard owners can read this request, and the owners are DM'd about it straight away.<% } %> Your request gets a reference like <b><%= topic.id === 'staffid' ? 'SEC-XXXXXX' : 'SS-XXXXXX' %></b>.<% if (topic.id === 'staffid') { %> Once an owner marks it solved, your Staff ID is regenerated and the new one is sent to your Discord DMs.<% } %></p>
 
     <% if (error) { %><div class="flash bad"><%= error %></div><% } %>
 

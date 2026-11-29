@@ -30,6 +30,7 @@ const crypto = require('crypto');
 const { truncate } = require('./util');
 
 // Topics shown on the Staff account page. "Locked login" is the existing SEC- flow, so it is listed there but not here.
+// "Staff ID help" is also a SEC- request (created in POST /support/staff): solving it regenerates the Staff ID.
 const TOPICS = [
     { id: 'password', icon: '🔑', name: 'Password help', desc: 'Forgot your password, or your temporary password does not work.' },
     { id: 'staffid', icon: '🪪', name: 'Staff ID help', desc: 'You think your Staff ID leaked, or you want a new one issued. A new Staff ID is generated when the request is solved.' },
