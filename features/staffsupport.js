@@ -32,7 +32,7 @@ const { truncate } = require('./util');
 // Topics shown on the Staff account page. "Locked login" is the existing SEC- flow, so it is listed there but not here.
 const TOPICS = [
     { id: 'password', icon: '🔑', name: 'Password help', desc: 'Forgot your password, or your temporary password does not work.' },
-    { id: 'staffid', icon: '🪪', name: 'Staff ID help', desc: 'You think your Staff ID leaked, or you want a new one issued.' },
+    { id: 'staffid', icon: '🪪', name: 'Staff ID help', desc: 'You think your Staff ID leaked, or you want a new one issued. A new Staff ID is generated when the request is solved.' },
     { id: 'access', icon: '🧭', name: 'Rank & dashboard access', desc: 'A dashboard page is missing, or your rank or permissions look wrong.' },
     { id: 'tools', icon: '🛠️', name: 'Staff commands & tools', desc: 'A staff command or a dashboard tool is not working for you.' },
     { id: 'general', icon: '💬', name: 'General staff support', desc: 'Anything else about being staff that is not covered above.' },
@@ -137,6 +137,22 @@ function register(ctx, h) {
         if (proof.error) return fail(proof.error);
         const account = proof.account;
         if (openCount(account.id) >= MAX_OPEN_PER_LOGIN) return fail(`You already have ${MAX_OPEN_PER_LOGIN} open staff requests. Use "Find my requests" below the topics and reply on one of them.`);
+
+        // Staff ID help is a SEC- request: same private link, same identity check, and solving it regenerates the Staff ID.
+        if (topic.id === 'staffid') {
+            if (h.openTicketFor(account.id)) return fail('You already have an open SEC- request for this login. Use the private link that was sent to your Discord DMs, or reply on it.');
+            const sec = h.createTicket(account, { from: 'member', name: account.username, body: `${form.subject}\n\n${form.body}`, ip: req.ip, kind: 'staffid' });
+            h.addTicketMessage(sec, 'event', 'System', 'Staff ID help request. Marking this request solved regenerates the Staff ID and DMs the new one.');
+            (req.session.secKeys = req.session.secKeys || {})[sec.id] = sec.key;
+            h.event(`Staff ID help request ${sec.id} opened for login "${account.username}".`);
+            h.logToModLog('🪪 Staff ID Help Request', `**${sec.id}** · dashboard login **${account.username}**\n${h.secStaffLink(sec)}`, 0x5865F2);
+            await h.persist();
+            h.dmUser(account.discordId, h.ticketEmbed(`🪪 Staff ID help request ${sec.id} opened`,
+                `Your Staff ID help request **${truncate(form.subject, 100)}** was received.\nWhen it is marked solved, your Staff ID is regenerated and the new one is DM'd to you.\n\n**Read and answer replies (private link, don't share it):**\n${h.secMemberLink(sec)}\n\nIf this wasn't you, tell an owner.`)).catch(() => { });
+            h.notifyOwners(h.ticketEmbed(`🪪 ${sec.id}: Staff ID help`,
+                `**${account.username}** (${account.rank}) opened a Staff ID help request.\n\n**${truncate(form.subject, 100)}**\n> ${truncate(form.body, 500)}\n\nRead, reply or verify them: ${h.secStaffLink(sec)}`)).catch(() => { });
+            return res.redirect(`/support/security/${sec.id}?key=${sec.key}&new=1`);
+        }
 
         const t = now();
         const ticket = {
@@ -254,18 +270,30 @@ function register(ctx, h) {
             ticket.status = 'open'; h.addTicketMessage(ticket, 'event', 'System', `Reopened by ${staffName(req)}.`);
             await h.persist(); return back(res, 'msg', 'Reopened.', to);
         }
+        // Older SS- Staff ID help requests: marking one solved regenerates the Staff ID (once). New ones are SEC- requests.
+        const solveRotate = async (wasSolved) => {
+            if (wasSolved || ticket.category !== 'staffid' || !account) return '';
+            const r = await h.rotateStaffId(account, staffName(req));
+            if (!r.rotated) { h.addTicketMessage(ticket, 'event', 'System', '⚠️ The Staff ID could not be regenerated (Staff ID system unavailable).'); return ' The Staff ID could NOT be regenerated.'; }
+            h.addTicketMessage(ticket, 'event', 'System', `🪪 Staff ID regenerated${r.delivered ? ' and sent to the member by DM' : ' (the DM was not delivered yet; an owner can reveal or reissue it)'}.`);
+            return r.delivered ? ' The Staff ID was regenerated and DM\'d.' : ' The Staff ID was regenerated (DM not delivered yet).';
+        };
         if (action === 'solve' && !body) {
+            const wasSolved = ticket.status === 'solved';
             ticket.status = 'solved'; h.addTicketMessage(ticket, 'event', 'System', `Marked solved by ${staffName(req)}.`);
-            await h.persist(); return back(res, 'msg', 'Marked solved.', to);
+            const extra = await solveRotate(wasSolved);
+            await h.persist(); return back(res, 'msg', `Marked solved.${extra}`, to);
         }
         if (!body) return back(res, 'err', 'Write a message first.', to);
         if (countMsgs(ticket) >= h.TICKET_MAX_MESSAGES) return back(res, 'err', 'Message limit reached for this request.', to);
+        const wasSolved2 = ticket.status === 'solved';
         h.addTicketMessage(ticket, 'staff', staffName(req), body);
         ticket.status = action === 'solve' ? 'solved' : 'awaiting';
-        if (action === 'solve') h.addTicketMessage(ticket, 'event', 'System', `Marked solved by ${staffName(req)}.`);
+        let extra2 = '';
+        if (action === 'solve') { h.addTicketMessage(ticket, 'event', 'System', `Marked solved by ${staffName(req)}.`); extra2 = await solveRotate(wasSolved2); }
         await h.persist();
         const sent = account?.discordId ? await h.dmUser(account.discordId, h.ticketEmbed(`💬 Reply to ${ticket.id}`, `${ticket.category === 'ownership' ? 'The owners' : 'The support team'} answered your request:\n\n> ${truncate(body, 900)}\n\nOpen your private link from the first DM, or:\n${memberLink(ticket)}`)) : false;
-        back(res, 'msg', sent ? "Reply sent and the member was DM'd." : 'Reply saved. The member has no Discord DM available, so give them their link (shown on this page).', to);
+        back(res, 'msg', (sent ? "Reply sent and the member was DM'd." : 'Reply saved. The member has no Discord DM available, so give them their link (shown on this page).') + extra2, to);
     });
 
     app.post('/settings/security/staff/:id/delete', guard, async (req, res) => {

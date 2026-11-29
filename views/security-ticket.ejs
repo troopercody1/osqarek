@@ -58,6 +58,7 @@
     <h1><%= ticket.id %> &middot; <%= ticket.username %></h1>
     <div class="meta">
         <span class="pill st-<%= ticket.status %>"><%= STATUS_LABEL[ticket.status] %></span>
+        <% if (ticket.kind === 'staffid') { %><span class="pill st-awaiting">&#129706; Staff ID help</span><% } %>
         <% if (typeof verify !== 'undefined' && verify && verify.verified) { %><span class="pill st-solved">&#10003; Identity verified</span><% } %>
         <% if (account) { %><span>Staff ID <code style="color:#f3f1ff;"><%= staffIdFull || staffIdMasked %></code><% if (staffIdMeta && staffIdMeta.issued) { %> &middot; Version <%= staffIdMeta.version %> &middot; Created <%= staffIdMeta.createdAt ? new Date(staffIdMeta.createdAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : 'unknown' %> &middot; Last rotated: <%= staffIdMeta.lastRotatedBy || 'unknown' %><% } %></span><span class="pill <%= accountState.locked ? 'st-lock' : 'st-solved' %>"><%= accountState.locked ? (accountState.supportHold ? 'Suspended' : 'Locked') : 'Active' %></span><span><%= account.rank %></span><% } else { %><span>(login no longer exists)</span><% } %>
         <span>Opened <%= new Date(ticket.createdAt).toLocaleString('en-GB') %> by <%= ticket.createdBy === 'member' ? 'the member' : 'staff' %></span>
@@ -120,7 +121,7 @@
         <textarea name="body" maxlength="<%= limits.max %>" placeholder="Write a reply… (shown to the member as Support Team)"></textarea>
         <div class="actions">
             <button class="btn" type="submit" name="action" value="reply">Send reply</button>
-            <button class="btn alt" type="submit" name="action" value="solve">Send &amp; mark solved</button>
+            <button class="btn alt" type="submit" name="action" value="solve"<% if (ticket.kind === 'staffid' && ticket.status !== 'solved') { %> onclick="return confirm('Marking this solved regenerates the Staff ID and DMs the new one. Continue?')"<% } %>>Send &amp; mark solved<%= ticket.kind === 'staffid' ? ' (regenerates Staff ID)' : '' %></button>
             <% if (ticket.status !== 'solved') { %><span class="hint" style="margin:0;">Leave the box empty and press “Send &amp; mark solved” to just close it.</span><% } %>
             <% if (ticket.status === 'solved') { %><button class="btn alt" type="submit" name="action" value="reopen">Reopen</button><% } %>
         </div>

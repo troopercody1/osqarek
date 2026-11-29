@@ -643,16 +643,41 @@ function pruneTickets() {
     ids.sort((a, b) => (all[a].status === 'solved' ? 0 : 1) - (all[b].status === 'solved' ? 0 : 1) || all[a].updatedAt - all[b].updatedAt);
     for (const id of ids.slice(0, ids.length - TICKET_KEEP)) delete all[id];
 }
-function createTicket(account, { from, name, body, ip }) {
+function createTicket(account, { from, name, body, ip, kind = null }) {
     const t = now();
     const ticket = {
         id: newTicketId(), accountId: account.id, username: account.username, key: crypto.randomBytes(16).toString('hex'),
         status: from === 'member' ? 'open' : 'awaiting', createdBy: from, createdAt: t, updatedAt: t, ip: maskIp(ip),
         messages: [{ from, name, body, at: t }],
     };
+    if (kind) ticket.kind = kind; // 'staffid' = Staff ID help: solving it regenerates the Staff ID
     tickets()[ticket.id] = ticket;
     pruneTickets();
     return ticket;
+}
+// Regenerates a Staff ID (old one stops working) and DMs the new one. Used when a Staff ID help request is marked solved.
+async function rotateStaffId(account, by) {
+    const t = idTools();
+    const c = ctxOrNull();
+    if (!t || !c?.getAdminUsers) return { rotated: false, delivered: false };
+    let newId = t.issue(account, c.getAdminUsers(), `${by} (Staff ID help solved)`);
+    event(`Staff ID of "${account.username}" regenerated: Staff ID help request marked solved by ${by} (version ${account.staffIdVersion}).`);
+    logToModLog('🪪 Staff ID Regenerated', `The Staff ID of **${account.username}** was regenerated because its Staff ID help request was marked solved by **${by}** (version ${account.staffIdVersion}).`, 0x57F287);
+    await persist(); // save before anything is sent, so the DM'd ID is always the valid one
+    let delivered = false;
+    if (newId && typeof c.sendStaffIdDm === 'function' && account.discordId) {
+        try { delivered = !!(await c.sendStaffIdDm(account, newId, true, `Your Staff ID help request was marked solved by ${by}, so your Staff ID was regenerated. The old Staff ID no longer works.`)); } catch { delivered = false; }
+        if (delivered) { account.staffIdDmAt = now(); await persist(); }
+    }
+    newId = null;
+    if (!delivered) {
+        await notifySupport({ embeds: [brandEmbed({
+            title: '⚠️ New Staff ID could not be DM\'d',
+            description: `The Staff ID of **${account.username}** was regenerated, but the new one could not be DM'd (${account.discordId ? 'DMs closed' : 'no Discord ID saved'}). The DM is retried automatically; a dashboard owner can also reveal or reissue it in Settings → Staff Access.`,
+            color: 0xFEE75C,
+        })] });
+    }
+    return { rotated: true, delivered };
 }
 function addTicketMessage(ticket, from, name, body) {
     ticket.messages.push({ from, name, body, at: now() });
@@ -972,18 +997,30 @@ function registerOwnerPage(ctx) {
             ticket.status = 'open'; addTicketMessage(ticket, 'event', 'System', `Reopened by ${staffName(req)}.`);
             await persist(); return back(res, 'msg', 'Reopened.', to);
         }
+        // Staff ID help requests (ticket.kind === 'staffid'): marking one solved regenerates the Staff ID (once).
+        const solveRotate = async (wasSolved) => {
+            if (wasSolved || ticket.kind !== 'staffid' || !account) return '';
+            const r = await rotateStaffId(account, staffName(req));
+            if (!r.rotated) { addTicketMessage(ticket, 'event', 'System', '⚠️ The Staff ID could not be regenerated (Staff ID system unavailable).'); return ' The Staff ID could NOT be regenerated.'; }
+            addTicketMessage(ticket, 'event', 'System', `🪪 Staff ID regenerated${r.delivered ? ' and sent to the member by DM' : ' (the DM was not delivered yet; an owner can reveal or reissue it)'}.`);
+            return r.delivered ? ' The Staff ID was regenerated and DM\'d.' : ' The Staff ID was regenerated (DM not delivered yet).';
+        };
         if (action === 'solve' && !body) {
+            const wasSolved = ticket.status === 'solved';
             ticket.status = 'solved'; addTicketMessage(ticket, 'event', 'System', `Marked solved by ${staffName(req)}.`);
-            await persist(); return back(res, 'msg', 'Marked solved.', to);
+            const extra = await solveRotate(wasSolved);
+            await persist(); return back(res, 'msg', `Marked solved.${extra}`, to);
         }
         if (!body) return back(res, 'err', 'Write a message first.', to);
         if (ticket.messages.filter((m) => m.from !== 'event').length >= TICKET_MAX_MESSAGES) return back(res, 'err', 'Message limit reached for this ticket.', to);
+        const wasSolved2 = ticket.status === 'solved';
         addTicketMessage(ticket, 'staff', staffName(req), body);
         ticket.status = action === 'solve' ? 'solved' : 'awaiting';
-        if (action === 'solve') addTicketMessage(ticket, 'event', 'System', `Marked solved by ${staffName(req)}.`);
+        let extra2 = '';
+        if (action === 'solve') { addTicketMessage(ticket, 'event', 'System', `Marked solved by ${staffName(req)}.`); extra2 = await solveRotate(wasSolved2); }
         await persist();
         const sent = account?.discordId ? await dmUser(account.discordId, ticketEmbed(`💬 Support replied to ${ticket.id}`, `The support team answered your request:\n\n> ${truncate(body, 900)}\n\nOpen your private link from the first DM, or:\n${memberLink(ticket)}`)) : false;
-        back(res, 'msg', sent ? 'Reply sent and the member was DM\'d.' : 'Reply saved. The member has no Discord DM available, so give them their link (shown on this page).', to);
+        back(res, 'msg', (sent ? 'Reply sent and the member was DM\'d.' : 'Reply saved. The member has no Discord DM available, so give them their link (shown on this page).') + extra2, to);
     });
 
     // Start a conversation with a staff login (no hold, the account isn't touched).
@@ -1158,7 +1195,7 @@ function init(ctx) {
     require('./staffsupport').register(ctx, {
         sec, findAccount, normIp, maskIp, addStrikeSoft, dmUser, notifyOwners, logToModLog, event, persist, cleanText, keyMatches,
         verifyState, checkVerifyOtp, VERIFY_FAIL_MSG, isOwnerSession, staffTickets, addTicketMessage, ticketEmbed,
-        idTools, baseUrl, STATUS_LABEL, TICKET_MSG_MAX, TICKET_MAX_MESSAGES, TICKET_REPLY_LIMIT, TICKET_KEEP,
+        idTools, baseUrl, STATUS_LABEL, TICKET_MSG_MAX, createTicket, openTicketFor, secMemberLink: memberLink, secStaffLink: staffLink, rotateStaffId, TICKET_MAX_MESSAGES, TICKET_REPLY_LIMIT, TICKET_KEEP,
     });
 }
 
