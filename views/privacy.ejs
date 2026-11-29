@@ -94,7 +94,8 @@
         <ul>
             <li>We process Discord account data (like your user ID and username) so the bot can run, moderate and keep the community safe.</li>
             <li>We do <strong>not</strong> sell your data and we don’t run ads or analytics trackers.</li>
-            <li>Moderation records, edited/deleted message logs and confession authorship are visible to staff.</li>
+            <li>Moderation records, edited/deleted message logs, confession authorship, Help Center requests and tickets are visible to staff.</li>
+            <li>Staff passwords are stored only as salted hashes, and each staff login’s private Staff ID is stored encrypted.</li>
             <li>Some features send text to third-party services (for example AI replies and CAPTCHA).</li>
             <li>We keep your data after you leave, are kicked or banned, or your Discord account is banned. You can ask us what we hold and ask for it to be corrected or deleted.</li>
         </ul>
@@ -170,26 +171,72 @@
             your written answers, along with the application’s status and the owners’ review notes.
         </p>
 
+        <h3>Help Center requests and tickets</h3>
+        <p>
+            If you submit a request on our Help Center or open a ticket, we store your Discord username, user ID and
+            avatar (if you are logged in), the email address you choose to give us (optional), the request’s subject,
+            type and messages, its status, and when it was created and last active. Staff and you can both reply in the
+            thread. Staff see the thread, but you only ever see the author of a reply as “Support Team”.
+            To log in to “My Help Requests” you sign in with Discord (the <em>identify</em> scope only). This login is
+            separate from the staff dashboard login and gives no dashboard access. Requests sent while logged out are
+            not linked to a Discord account.
+        </p>
+        <p>
+            Tickets opened through the bot create a private Discord channel. Messages are mirrored between the channel
+            and the Help Center thread. When a ticket closes, a transcript is posted to a staff log channel and sent to you by DM,
+            and the conversation stays in the Help Center. If staff need to confirm you own an account,
+            they can send a one-time identity-check code to your Discord account by DM.
+        </p>
+
+        <h3>Marriage and family</h3>
+        <p>
+            If you use <code>/marry</code>, <code>/adopt</code> or related commands, we store your relationships
+            (spouse, parents and children, as Discord user IDs) and when you married. Admins can also create these
+            relationships using the forced versions of those commands. This data is kept when you leave the server.
+        </p>
+
+        <h3>Risk scoring</h3>
+        <p>
+            The dashboard’s risk manager gives each member a score from signals the bot already holds, such as account
+            age, how recently you joined, whether you have an avatar or roles, whether you are timed out, and your
+            number of prior moderation cases. The score is only a prompt for staff to take a look. It is not an automatic
+            punishment. Staff can mark a member as reviewed and add a note.
+        </p>
+
         <h3>Features you choose to use</h3>
         <p>
             Depending on what you use, we may store reminders you set, AFK status, quiz and game results,
-            giveaway entries, poll votes, and music requests/queues. “Nerd Mode” is only used for the April Fools
+            giveaway entries, poll votes, claimed eco drops, reaction role selections, and music requests/queues. “Nerd Mode” is only used for the April Fools
             update. While it’s switched on for your account, some of your messages may be sent to an AI service
             (see below).
         </p>
 
-        <h3>Staff dashboard</h3>
+        <h3>Staff dashboard and staff accounts</h3>
         <p>
             Staff who sign in to the dashboard do so with Discord (scopes <em>identify</em> and
-            <em>guilds.members.read</em>, used to confirm your membership and roles) or with a local admin
-            account. Dashboard actions may be recorded in an audit log, and admins can restrict access by IP
+            <em>guilds.members.read</em>, used to confirm your membership and roles) or with a staff login created
+            by the owners. For a staff login we store the username, rank (owner, admin or moderator), the Discord ID
+            linked to it, and whether the password must be changed. The password is stored only as a salted hash (scrypt).
+            Dashboard actions may be recorded in an audit log, and admins can restrict access by IP
             address, in which case IP addresses configured by staff are stored.
+        </p>
+        <p>
+            Each staff login also has a private <strong>Staff ID</strong>, used to recover a locked login. It is stored
+            encrypted (plus a hash for checking, and its last four digits), and only dashboard owners can reveal it.
+            Every reveal is logged. Failed logins can lock a login. To unlock it, a one-time code is sent by DM to the
+            linked Discord account (stored hashed and expiring after 10 minutes). Staff who contact the support team
+            through a security request (SEC-) or a staff account request (SS-) give us their username, part of their Staff ID
+            and a message, and these requests are visible to dashboard owners and the bot support team.
+            The staff mailbox, if enabled, lets admins read and send email from the dashboard, so emails sent to that
+            address, and replies to them, are visible to admins.
         </p>
 
         <h3>Technical data</h3>
         <p>
             Our web host (Render), database provider and other infrastructure may keep standard server logs (such as IP
-            address, user agent and request times). The bot also keeps a short rolling log of recent events and
+            address, user agent and request times). To prevent abuse we apply per-IP rate limits to the website, and
+            repeated breaches or repeated failed staff logins lead to temporary IP blocks (from 15 minutes up to 24 hours)
+            that are stored so they survive restarts. The bot also keeps a short rolling log of recent events and
             errors in memory, which may include user IDs.
         </p>
     </section>
@@ -201,6 +248,8 @@
             <li>To moderate the community, enforce the rules, investigate reports and handle appeals.</li>
             <li>To protect against raids, spam, ban evasion and impersonation.</li>
             <li>To verify members and review staff applications.</li>
+            <li>To answer Help Center requests and tickets, and to confirm a staff member’s identity when a login is locked.</li>
+            <li>To flag accounts that look risky so staff can review them.</li>
             <li>To produce analytics and leaderboards for staff and members.</li>
             <li>To maintain, secure and improve the Service and fix problems.</li>
         </ul>
@@ -227,7 +276,7 @@
                     <tr><td>Upstash (Redis)</td><td>Database hosting</td><td>The bot’s stored data, such as cases, settings, stats and applications</td></tr>
                     <tr><td>hCaptcha</td><td>Bot protection on verification</td><td>CAPTCHA challenge data and device/network signals</td></tr>
                     <tr><td>Hugging Face and its inference provider (Featherless AI)</td><td>AI text replies</td><td>The text sent to an AI feature, without your name or ID</td></tr>
-                    <tr><td>Brevo</td><td>Transactional email for staff status alerts</td><td>A staff email address and the alert text, if email alerts are enabled</td></tr>
+                    <tr><td>Brevo and our mailbox provider</td><td>Email for staff status alerts, Help Center replies and the staff mailbox</td><td>Email addresses and message text, such as an alert to staff, or a reply sent to the address you gave on a Help Center request</td></tr>
                     <tr><td>Music sources via our Lavalink server</td><td>Playing audio in voice channels</td><td>The search terms or links that members request</td></tr>
                     <tr><td>Render</td><td>Hosting the bot and website</td><td>Standard request and server logs</td></tr>
                 </tbody>
@@ -243,7 +292,8 @@
         <h2>4. Cookies and sessions</h2>
         <p>
             Our website uses a session cookie to keep you signed in and to protect forms against forgery
-            (CSRF). It is HTTP-only and expires after 24 hours. We don’t use advertising or analytics
+            (CSRF). It is HTTP-only, set to SameSite “Lax”, and expires after 24 hours. It is also used for the separate Help Center
+            login. We don’t use advertising or analytics
             cookies. hCaptcha, which is loaded on the verification page, may set its own cookies or similar
             technologies.
         </p>
@@ -261,6 +311,9 @@
             <li><strong>Security logs</strong> (ban-evasion flags, join information, raid and impersonation records): kept in size-limited lists, so the oldest entries roll off as new ones arrive.</li>
             <li><strong>Confessions:</strong> only a limited number of recent confessions are stored; staff channel logs stay until staff delete them.</li>
             <li><strong>Applications:</strong> kept until the owners delete them.</li>
+            <li><strong>Help Center requests and tickets:</strong> kept (up to the most recent 500 requests) until owners delete them, and ticket transcripts posted to staff channels stay until staff delete them.</li>
+            <li><strong>Family data:</strong> kept after you leave the server, until you ask us to remove it or you use <code>/family leave</code>.</li>
+            <li><strong>IP blocks:</strong> temporary (15 minutes to 24 hours). Login codes expire after 10 minutes.</li>
             <li><strong>Activity counts and voice time:</strong> kept as aggregated statistics for as long as the feature is enabled.</li>
             <li><strong>Sessions:</strong> expire after 24 hours.</li>
             <li><strong>Discord message logs:</strong> messages in staff log channels stay there until staff remove them, and Discord’s own retention rules apply to Discord itself.</li>
@@ -283,7 +336,8 @@
         <h2>7. Security</h2>
         <p>
             We use reasonable measures to protect your information, including HTTPS, HTTP-only session
-            cookies, CSRF protection, and rank-based access to the dashboard. No system is perfectly secure,
+            cookies, CSRF protection, per-IP rate limiting, salted password hashing, encryption of Staff IDs,
+            hashed one-time codes, and rank-based access to the dashboard. No system is perfectly secure,
             so we can’t guarantee absolute security.
         </p>
     </section>

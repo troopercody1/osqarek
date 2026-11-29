@@ -617,7 +617,7 @@ function checkAuth(req, res, next) {
 // No login required. Optional env vars: SUPPORT_INVITE_URL (Discord invite) and
 // LEGAL_CONTACT_EMAIL. Bump LEGAL_LAST_UPDATED whenever the wording in
 // views/terms.ejs or views/privacy.ejs changes.
-const LEGAL_LAST_UPDATED = 'November 21, 2026';
+const LEGAL_LAST_UPDATED = 'November 29, 2026';
 const legalLocals = () => ({
     botName: client?.user?.username || "OsQarek’s Universe",
     updated: LEGAL_LAST_UPDATED,
