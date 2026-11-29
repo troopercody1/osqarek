@@ -84,6 +84,18 @@
             <% if (msg) { %><div class="flash ok"><%= msg %></div><% } %>
             <% if (err) { %><div class="flash bad"><%= err %></div><% } %>
 
+            <% if (typeof verify !== 'undefined' && verify && !verify.verified && verify.pending) { %>
+                <form class="note" method="POST" action="/support/requests/<%= r.id %>/verify" style="margin-bottom:22px;">
+                    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                    <h2 style="font-size:18px;margin:0 0 6px;">Enter your verification code</h2>
+                    <p style="margin:0 0 10px;">The support team sent a 6-digit code to your Discord DMs to check it's really you. Type it here (it expires <%= new Date(verify.expiresAt).toLocaleTimeString('en-GB') %>), or read it to the support member helping you. Only use it if you opened this request or were contacted about it.</p>
+                    <input type="text" name="code" required inputmode="numeric" pattern="\d{6}" maxlength="8" autocomplete="one-time-code" placeholder="123456" style="max-width:200px;letter-spacing:.25em;font-family:monospace;font-size:18px;background:var(--bg3);color:var(--text);border:1px solid #2a2561;border-radius:8px;padding:10px 12px;">
+                    <div class="actions"><button class="btn" type="submit">Verify</button></div>
+                </form>
+            <% } else if (typeof verify !== 'undefined' && verify && verify.verified) { %>
+                <div class="flash ok">&#10003; Your identity was verified.</div>
+            <% } %>
+
             <% r.messages.forEach(m => { %>
                 <% if (m.from === 'system') { %>
                     <div class="event"><%= m.body %> · <time datetime="<%= new Date(m.at).toISOString() %>" data-rel><%= ago(m.at) %></time></div>
