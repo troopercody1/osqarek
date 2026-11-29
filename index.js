@@ -575,8 +575,8 @@ app.use((req, res, next) => {
         maintenanceWhitelist.push('/settings/staff/edit');
     }
     const isMailPath = isAdminRank(req.session?.user) && (req.path === '/settings/mail' || req.path.startsWith('/settings/mail/'));
-    // Locked-account support pages stay reachable in maintenance mode (security.js).
-    const isSecurityPath = req.path === '/support/security' || req.path.startsWith('/support/security/') || (isAdminRank(req.session?.user) && (req.path === '/settings/security' || req.path.startsWith('/settings/security/')));
+    // Locked-account and staff-support pages (/support/security, /support/staff) stay reachable in maintenance mode (security.js, staffsupport.js).
+    const isSecurityPath = req.path === '/support/security' || req.path.startsWith('/support/security/') || req.path === '/support/staff' || req.path.startsWith('/support/staff/') || (isAdminRank(req.session?.user) && (req.path === '/settings/security' || req.path.startsWith('/settings/security/')));
 
     if (
         db.settings?.maintenanceMode &&

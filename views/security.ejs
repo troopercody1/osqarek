@@ -72,7 +72,7 @@
 <div class="page">
     <a href="/settings" class="back">&larr; Settings</a>
     <h1>Account security</h1>
-    <p class="page-sub">Owners only. A login locks after 3 failed password attempts and stays locked until it is unlocked here, with <code>/security unlock</code> in Discord, or (if enabled) with a code DM'd to its owner. A locked member who opens a support request (SEC-) is suspended until an owner unlocks them here.</p>
+    <p class="page-sub">Owners only. A login locks after 3 failed password attempts and stays locked until it is unlocked here, with <code>/security unlock</code> in Discord, or (if enabled) with a code DM'd to its owner. A locked member who opens a support request (SEC-) is suspended until an owner unlocks them here. Staff can also open general staff support or "contact ownership" requests (SS-) from Help Center &rsaquo; Staff account; those never lock anything. On any SEC- or SS- request you can DM a one-time code to the member's Discord to check it's really them.</p>
 
     <% if (msg) { %><div class="flash ok"><%= msg %></div><% } %>
     <% if (err) { %><div class="flash bad"><%= err %></div><% } %>
@@ -122,6 +122,24 @@
             </a>
             <span class="pill <%= t.status === 'solved' ? 'pill-ok' : (t.status === 'awaiting' ? 'pill-warn' : 'pill-lock') %>"><%= STATUS_LABEL[t.status] %></span>
             <form action="/settings/security/ticket/<%= t.id %>/delete" method="POST" onsubmit="return confirm('Permanently delete <%= t.id %> and its whole conversation? This cannot be undone.');"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><button class="btn btn-danger" type="submit">Delete</button></form>
+        </div>
+        <% }) } %>
+    </div>
+
+    <h2>Staff support requests (SS-)</h2>
+    <div class="card">
+        <% if (!staffTickets.length) { %>
+        <div class="empty">No staff support requests yet. Staff open these from Help Center &rsaquo; Staff account (<code>/support/staff</code>).</div>
+        <% } else { staffTickets.forEach(function (t) { %>
+        <div class="acct">
+            <a class="row-main" href="/settings/security/staff/<%= t.id %>" style="color:inherit; text-decoration:none;">
+                <div class="row-subj"><b><%= t.id %></b> &middot; <%= t.username %> &middot; <%= t.subject %></div>
+                <div class="row-sub"><%= ({ password: 'Password help', staffid: 'Staff ID help', access: 'Rank & dashboard access', tools: 'Staff commands & tools', general: 'General staff support', ownership: 'Contact ownership' })[t.category] || 'Staff support' %> &middot; <%= t.messages.filter(function (m) { return m.from !== 'event'; }).length %> message(s) &middot; last activity <%= new Date(t.updatedAt).toLocaleString('en-GB') %></div>
+            </a>
+            <% if (t.category === 'ownership') { %><span class="pill pill-warn">Ownership</span><% } %>
+            <% if (t.verifiedAt) { %><span class="pill pill-ok" title="Identity verified with a one-time code">&#10003; Verified</span><% } %>
+            <span class="pill <%= t.status === 'solved' ? 'pill-ok' : (t.status === 'awaiting' ? 'pill-warn' : 'pill-lock') %>"><%= STATUS_LABEL[t.status] %></span>
+            <form action="/settings/security/staff/<%= t.id %>/delete" method="POST" onsubmit="return confirm('Permanently delete <%= t.id %> and its whole conversation? This cannot be undone.');"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><button class="btn btn-danger" type="submit">Delete</button></form>
         </div>
         <% }) } %>
     </div>

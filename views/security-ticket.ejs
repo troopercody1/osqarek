@@ -58,6 +58,7 @@
     <h1><%= ticket.id %> &middot; <%= ticket.username %></h1>
     <div class="meta">
         <span class="pill st-<%= ticket.status %>"><%= STATUS_LABEL[ticket.status] %></span>
+        <% if (typeof verify !== 'undefined' && verify && verify.verified) { %><span class="pill st-solved">&#10003; Identity verified</span><% } %>
         <% if (account) { %><span>Staff ID <code style="color:#f3f1ff;"><%= staffIdFull || staffIdMasked %></code><% if (staffIdMeta && staffIdMeta.issued) { %> &middot; Version <%= staffIdMeta.version %> &middot; Created <%= staffIdMeta.createdAt ? new Date(staffIdMeta.createdAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : 'unknown' %> &middot; Last rotated: <%= staffIdMeta.lastRotatedBy || 'unknown' %><% } %></span><span class="pill <%= accountState.locked ? 'st-lock' : 'st-solved' %>"><%= accountState.locked ? (accountState.supportHold ? 'Suspended' : 'Locked') : 'Active' %></span><span><%= account.rank %></span><% } else { %><span>(login no longer exists)</span><% } %>
         <span>Opened <%= new Date(ticket.createdAt).toLocaleString('en-GB') %> by <%= ticket.createdBy === 'member' ? 'the member' : 'staff' %></span>
         <span>IP <%= ticket.ip %></span>
@@ -67,6 +68,22 @@
 
     <% if (account && !staffIdFull && staffIdMeta && staffIdMeta.issued) { %>
     <form action="/settings/security/ticket/<%= ticket.id %>/reveal-id" method="POST" onsubmit="return confirm('Reveal the full Staff ID? This is logged.')" style="margin-bottom:10px;"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><button class="btn alt" type="submit">Reveal Staff ID (owner only, logged)</button></form>
+    <% } %>
+    <% if (account && typeof verify !== 'undefined' && verify) { %>
+    <div class="card">
+        <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;">
+            <div style="flex:1;min-width:220px;font-size:13px;line-height:1.5;">
+                <% if (verify.verified) { %>&#9989; <b>Identity verified</b> <%= new Date(verify.verifiedAt).toLocaleString('en-GB') %>. Code sent by <%= verify.verifiedBy || 'support' %>; <%= verify.verifiedVia === 'website' ? 'the member typed it on their request page.' : 'it was read back to the support team.' %>
+                <% } else if (verify.pending) { %>&#9203; <b>Code sent</b> by <%= verify.sentBy %>. Waiting for the member to type it (expires <%= new Date(verify.expiresAt).toLocaleTimeString('en-GB') %>).
+                <% } else { %>&#128737;&#65039; <b>Not verified yet.</b> Send a one-time code to the Discord account linked to this login before you unlock it. Only the real owner of that account can see it; you can't.
+                <% } %>
+            </div>
+            <form action="/settings/security/verify-send/<%= ticket.id %>" method="POST"><input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                <button class="btn alt" type="submit" <%= verify.canSend ? '' : 'disabled' %>><%= verify.verified ? 'Verify again' : (verify.pending ? 'Send a new code' : 'Send verification code') %></button>
+            </form>
+        </div>
+        <p class="hint"><%= verify.canSend ? 'They type the code on their request page, or read it to the bot support team, who confirm it with /security verify-code. It is not an unlock code.' : 'No Discord account is linked to this login, so a code can\'t be sent.' %></p>
+    </div>
     <% } %>
     <% if (account) { %>
     <div class="card" style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">

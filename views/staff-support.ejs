@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex, nofollow">
+    <title><%= mode === 'owner' ? 'Staff support request' : 'Help Center — Staff account' %></title>
+    <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=Figtree:wght@400..700&display=swap" rel="stylesheet">
+    <style>
+        :root { --bg:#0f0d27; --card:#171337; --line:#2a2561; --txt:#d6d2f5; --dim:#8f8abf; --hero:#a58bff; }
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body { font-family: 'Figtree', 'Segoe UI', system-ui, sans-serif; background: var(--bg); color: var(--txt); min-height: 100vh; }
+        a { color: var(--hero); text-decoration: none; } a:hover { color: #8ecbff; }
+        h1, h2, h3 { font-family: 'Bricolage Grotesque', 'Segoe UI', system-ui, sans-serif; letter-spacing: -.01em; color: #f3f1ff; }
+        .bar { border-bottom: 1px solid var(--line); background: var(--card); } .bar-in { max-width: 860px; margin: 0 auto; padding: 14px 20px; display: flex; align-items: center; gap: 12px; }
+        .brand { font-weight: 700; color: #f3f1ff; } .brand span { color: var(--dim); font-weight: 500; }
+        .wrap { max-width: 860px; margin: 0 auto; padding: 28px 20px 60px; }
+        .crumb { font-size: 13px; color: var(--dim); margin-bottom: 10px; }
+        h1 { font-size: 26px; margin-bottom: 6px; } .sub { color: var(--dim); font-size: 14px; margin-bottom: 20px; line-height: 1.5; }
+        .flash { padding: 10px 14px; border-radius: 8px; font-size: 13.5px; margin-bottom: 16px; border: 1px solid; }
+        .flash.ok { background: rgba(158,206,106,.1); color: #5fe3a1; border-color: #5fe3a1; } .flash.bad { background: rgba(255,107,138,.1); color: #ff6b8a; border-color: #ff6b8a; }
+        .flash.warn { background: rgba(224,175,104,.08); color: #ffc857; border-color: #5a4a28; }
+        .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 18px; margin-bottom: 16px; }
+        label { display: block; font-size: 12.5px; color: var(--dim); margin: 12px 0 6px; }
+        input[type=text], textarea, select { width: 100%; background: var(--bg); border: 1px solid var(--line); color: #f3f1ff; padding: 10px 12px; border-radius: 8px; font: inherit; font-size: 14px; }
+        textarea { min-height: 130px; resize: vertical; line-height: 1.5; } input:focus, textarea:focus, select:focus { outline: none; border-color: var(--hero); }
+        .btn { display: inline-block; font: inherit; font-size: 13.5px; font-weight: 600; padding: 9px 16px; border-radius: 8px; border: 1px solid transparent; background: #7c4dff; color: #fff; cursor: pointer; }
+        .btn:hover { background: #6a3df0; color: #fff; } .btn.alt { background: var(--card); border-color: var(--line); color: #f3f1ff; } .btn.alt:hover { background: #1e1a45; }
+        .btn.good { background: #0f2c22; color: #5fe3a1; border-color: #2c4a2c; } .btn.bad { background: rgba(255,107,138,.1); color: #ff6b8a; border-color: #5a2a38; }
+        .btn[disabled] { opacity: .45; cursor: not-allowed; }
+        .actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 12px; }
+        .pill { font-size: 11px; font-weight: 600; padding: 2px 9px; border-radius: 99px; white-space: nowrap; }
+        .st-open { background: #211a52; color: #a58bff; } .st-awaiting { background: #33290f; color: #ffc857; } .st-solved { background: #0f2c22; color: #5fe3a1; } .st-lock { background: rgba(255,107,138,.12); color: #ff6b8a; }
+        .post { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; margin-bottom: 12px; } .post.staff { background: #1c1e2e; }
+        .who { font-size: 13.5px; font-weight: 700; color: #f3f1ff; display: flex; gap: 8px; align-items: center; } .tag { font-size: 10px; padding: 1px 7px; border-radius: 99px; background: #211a52; color: var(--hero); font-weight: 600; }
+        .when { font-size: 11.5px; color: var(--dim); margin: 2px 0 8px; } .body { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; line-height: 1.6; color: #f3f1ff; }
+        .event { text-align: center; font-size: 12px; color: var(--dim); padding: 8px; }
+        .hint { font-size: 12px; color: var(--dim); margin-top: 10px; line-height: 1.5; } .hp { position: absolute; left: -9999px; height: 0; overflow: hidden; }
+        .copy { width: 100%; font-family: monospace; font-size: 12px; }
+        .meta { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-bottom: 18px; font-size: 13px; color: var(--dim); }
+        .topics { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 14px; margin-bottom: 22px; }
+        .topic { display: flex; flex-direction: column; gap: 4px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; color: inherit; text-decoration: none; transition: border-color .12s, transform .12s; }
+        .topic:hover { border-color: var(--hero); transform: translateY(-2px); color: inherit; }
+        .topic .ic { font-size: 24px; } .topic b { color: #f3f1ff; font-size: 15px; } .topic small { color: var(--dim); font-size: 12.5px; line-height: 1.45; flex: 1; } .topic .pill { align-self: flex-start; margin-top: 6px; }
+        .digits { display: flex; gap: 14px; flex-wrap: wrap; align-items: flex-end; }
+        .digits > div { flex: 0 0 auto; } .digits input { width: 120px; text-align: center; letter-spacing: .25em; font-family: monospace; font-size: 18px; }
+        .idline { font-family: monospace; font-size: 13px; color: #f3f1ff; background: var(--bg); border: 1px dashed var(--line); border-radius: 8px; padding: 8px 12px; display: inline-block; margin: 6px 0; }
+        .idline i { font-style: normal; color: #5fe3a1; font-weight: 700; }
+        :focus-visible { outline: 2px solid #ffc857; outline-offset: 2px; }
+        @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+    </style>
+</head>
+<body>
+<% if (mode !== 'owner') { %>
+<header class="bar"><div class="bar-in">
+    <a class="brand" href="/support"><%= botName %> <span>Help Center</span></a>
+    <span style="flex:1"></span>
+    <a href="/auth/admin">&larr; Back to login</a>
+</div></header>
+<% } %>
+
+<div class="wrap">
+<% if (mode === 'hub') { %>
+    <div class="crumb"><a href="/support">Help Center</a> &rsaquo; Staff account</div>
+    <h1>Staff account</h1>
+    <p class="sub">Help with your dashboard staff login. Pick what you need. Requests are private: only you and the dashboard owners can read them. To open one you need your staff username plus the <b>first 2 digits</b> and the <b>last 4 digits</b> of your Staff ID, never the whole ID.</p>
+
+    <% if (error) { %><div class="flash bad"><%= error %></div><% } %>
+
+    <div class="topics">
+        <a class="topic" href="/support/security">
+            <span class="ic">🔒</span><b>Locked login</b>
+            <small>Your login was locked after failed attempts, or a code did not unlock it. You can unlock it yourself with a Discord code.</small>
+            <span class="pill st-lock">SEC-</span>
+        </a>
+        <% topics.forEach(function (t) { %>
+        <a class="topic" href="/support/staff/new?topic=<%= t.id %>">
+            <span class="ic"><%= t.icon %></span><b><%= t.name %></b>
+            <small><%= t.desc %></small>
+            <span class="pill <%= t.id === 'ownership' ? 'st-awaiting' : 'st-open' %>"><%= t.id === 'ownership' ? 'SS- · owners only' : 'SS-' %></span>
+        </a>
+        <% }) %>
+    </div>
+
+    <form class="card" action="/support/staff/lookup" method="POST"><input type="hidden" name="_csrf" value="<%= csrfToken %>">
+        <div class="hp" aria-hidden="true"><label>Website</label><input type="text" name="website" tabindex="-1" autocomplete="off"></div>
+        <h3 style="font-size:16px;margin-bottom:6px;">Find my staff requests</h3>
+        <label for="lu">Staff username</label>
+        <input type="text" id="lu" name="username" value="<%= form.username %>" required maxlength="64" autocomplete="off" autocapitalize="off">
+        <div class="digits">
+            <div><label for="lf">First 2 digits</label><input type="text" id="lf" name="first2" required inputmode="numeric" pattern="\d{2}" maxlength="2" autocomplete="off" placeholder="48"></div>
+            <div><label for="ll">Last 4 digits</label><input type="text" id="ll" name="last4" required inputmode="numeric" pattern="\d{4}" maxlength="4" autocomplete="off" placeholder="7305"></div>
+        </div>
+        <p class="hint">Your Staff ID looks like <span class="idline"><i>48</i>213-QKXMTB-<i>7305</i></span> and was sent to your Discord DMs. Type only the highlighted digits.</p>
+        <div class="actions"><button class="btn alt" type="submit">Show my requests</button></div>
+    </form>
+    <p class="hint">Never include your password, your whole Staff ID or login codes in a request. The staff team will never ask for them.</p>
+
+<% } else if (mode === 'form') { %>
+    <div class="crumb"><a href="/support">Help Center</a> &rsaquo; <a href="/support/staff">Staff account</a> &rsaquo; <%= topic.name %></div>
+    <h1><%= topic.icon %> <%= topic.name %></h1>
+    <p class="sub"><%= topic.desc %><% if (topic.id === 'ownership') { %> Only dashboard owners can read this request, and the owners are DM'd about it straight away.<% } %> Your request gets a reference like <b>SS-XXXXXX</b>.</p>
+
+    <% if (error) { %><div class="flash bad"><%= error %></div><% } %>
+
+    <form class="card" action="/support/staff" method="POST"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><input type="hidden" name="topic" value="<%= topic.id %>">
+        <div class="hp" aria-hidden="true"><label>Website</label><input type="text" name="website" tabindex="-1" autocomplete="off"></div>
+        <label for="u" style="margin-top:0;">Staff username</label>
+        <input type="text" id="u" name="username" value="<%= form.username %>" required maxlength="64" autocomplete="off" autocapitalize="off">
+        <div class="digits">
+            <div><label for="f2">First 2 digits of your Staff ID</label><input type="text" id="f2" name="first2" required inputmode="numeric" pattern="\d{2}" maxlength="2" autocomplete="off" placeholder="48"></div>
+            <div><label for="l4">Last 4 digits</label><input type="text" id="l4" name="last4" required inputmode="numeric" pattern="\d{4}" maxlength="4" autocomplete="off" placeholder="7305"></div>
+        </div>
+        <p class="hint">Your Staff ID looks like <span class="idline"><i>48</i>213-QKXMTB-<i>7305</i></span>. Enter only the highlighted digits (the first 2 and the last 4), never the whole ID.</p>
+        <label for="s">Subject</label>
+        <input type="text" id="s" name="subject" value="<%= form.subject %>" required minlength="3" maxlength="<%= limits.subject %>" autocomplete="off">
+        <label for="m">What do you need?</label>
+        <textarea id="m" name="message" required minlength="10" maxlength="<%= limits.max %>"><%= form.body %></textarea>
+        <p class="hint">Never include your password or login codes.</p>
+        <div class="actions"><button class="btn" type="submit"><%= topic.id === 'ownership' ? 'Send to ownership' : 'Open request' %></button> <a class="btn alt" href="/support/staff">Cancel</a></div>
+    </form>
+
+<% } else if (mode === 'list') { %>
+    <div class="crumb"><a href="/support">Help Center</a> &rsaquo; <a href="/support/staff">Staff account</a> &rsaquo; Your requests</div>
+    <h1>Your staff requests</h1>
+    <p class="sub">Login <b style="color:#f3f1ff"><%= account.username %></b></p>
+    <div class="card" style="padding:0;">
+        <% tickets.forEach(function (t) { %>
+        <a href="/support/staff/<%= t.id %>" style="display:flex;gap:12px;align-items:center;padding:14px 16px;border-bottom:1px solid var(--line);color:inherit;text-decoration:none;">
+            <div style="flex:1;min-width:0;">
+                <div style="font-weight:700;color:#f3f1ff;"><%= t.id %> &middot; <span style="font-weight:500;"><%= t.subject %></span></div>
+                <div class="hint" style="margin:2px 0 0;"><%= TOPIC[t.category] ? TOPIC[t.category].name : 'Staff support' %> &middot; <%= t.messages.filter(function (m) { return m.from !== 'event'; }).length %> message(s) &middot; last activity <%= new Date(t.updatedAt).toLocaleString('en-GB') %></div>
+            </div>
+            <span class="pill st-<%= t.status %>"><%= STATUS_LABEL[t.status] %></span>
+        </a>
+        <% }) %>
+    </div>
+    <p class="hint"><a href="/support/staff">&larr; Back to Staff account</a></p>
+
+<% } else { /* thread (member) and owner share the conversation layout */ %>
+    <% if (mode === 'owner') { %>
+    <a href="/settings/security" class="crumb" style="display:inline-block;margin-bottom:16px;">&larr; Account security</a>
+    <h1><%= ticket.id %> &middot; <%= ticket.username %></h1>
+    <p class="sub" style="margin-bottom:12px;"><b style="color:#f3f1ff;"><%= ticket.subject %></b></p>
+    <% } else { %>
+    <div class="crumb"><a href="/support">Help Center</a> &rsaquo; <a href="/support/staff">Staff account</a> &rsaquo; <%= ticket.id %></div>
+    <h1><%= ticket.subject %></h1>
+    <% } %>
+    <div class="meta">
+        <span class="pill st-<%= ticket.status %>"><%= STATUS_LABEL[ticket.status] %></span>
+        <span><%= topic ? topic.icon + ' ' + topic.name : 'Staff support' %></span>
+        <% if (ticket.category === 'ownership') { %><span class="pill st-awaiting">Owners only</span><% } %>
+        <% if (verify && verify.verified) { %><span class="pill st-solved">&#10003; Identity verified</span><% } %>
+        <span><%= mode === 'owner' ? 'Reference' : 'Request' %> <b style="color:#f3f1ff"><%= ticket.id %></b></span>
+        <% if (mode === 'owner') { %>
+            <% if (account) { %><span><%= account.rank %></span><span class="pill <%= accountState.locked ? 'st-lock' : 'st-solved' %>"><%= accountState.locked ? (accountState.supportHold ? 'Suspended' : 'Locked') : 'Active' %></span><% } else { %><span>(login no longer exists)</span><% } %>
+            <span>IP <%= ticket.ip %></span>
+        <% } else { %>
+            <span>Login <b style="color:#f3f1ff"><%= ticket.username %></b></span>
+        <% } %>
+        <span>Opened <%= new Date(ticket.createdAt).toLocaleString('en-GB') %></span>
+        <span>Last activity <%= new Date(ticket.updatedAt).toLocaleString('en-GB') %></span>
+    </div>
+
+    <% if (mode !== 'owner' && isNew) { %>
+    <div class="flash ok">Request opened. <b>Save this page's link</b>: it is how you read replies<%= (account && account.discordId) ? ' (we also sent it to your Discord DMs)' : ' (no Discord is linked to this login, so we could not DM it)' %>. Don't share it. You can also get back here with <a href="/support/staff">Find my staff requests</a>.</div>
+    <% } %>
+    <% if (msg) { %><div class="flash ok"><%= msg %></div><% } %>
+    <% if (error) { %><div class="flash bad"><%= error %></div><% } %>
+
+    <% if (mode === 'owner') { %>
+    <div class="card">
+        <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;">
+            <div style="flex:1;min-width:220px;font-size:13px;line-height:1.5;">
+                <% if (verify.verified) { %>&#9989; <b>Identity verified</b> <%= new Date(verify.verifiedAt).toLocaleString('en-GB') %>. Code sent by <%= verify.verifiedBy || 'support' %>; <%= verify.verifiedVia === 'website' ? 'the member typed it on their request page.' : 'it was read back to the support team.' %>
+                <% } else if (verify.pending) { %>&#9203; <b>Code sent</b> by <%= verify.sentBy %>. Waiting for the member to type it (expires <%= new Date(verify.expiresAt).toLocaleTimeString('en-GB') %>).
+                <% } else { %>&#128737;&#65039; <b>Not verified yet.</b> Send a one-time code to the Discord account linked to this login. Only the real owner of that account can see it; you can't.
+                <% } %>
+            </div>
+            <form action="/settings/security/verify-send/<%= ticket.id %>" method="POST"><input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                <button class="btn alt" type="submit" <%= verify.canSend ? '' : 'disabled' %>><%= verify.verified ? 'Verify again' : (verify.pending ? 'Send a new code' : 'Send verification code') %></button>
+            </form>
+        </div>
+        <p class="hint"><%= verify.canSend ? 'They type the code on their request page, or read it to the bot support team, who confirm it with /security verify-code.' : 'No Discord account is linked to this login, so a code can\'t be sent.' %></p>
+    </div>
+    <% } else if (verify && !verify.verified && verify.pending) { %>
+    <form class="card" action="/support/staff/<%= ticket.id %>/verify" method="POST"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><input type="hidden" name="key" value="<%= ticket.key %>">
+        <h3 style="font-size:16px;margin-bottom:6px;">Enter your verification code</h3>
+        <p class="hint" style="margin-top:0;">The support team sent a 6-digit code to your Discord DMs to check it's really you. Type it here (it expires <%= new Date(verify.expiresAt).toLocaleTimeString('en-GB') %>), or read it to the support member who is helping you. Only use it if you opened this request or were contacted about it.</p>
+        <label for="vc">6-digit code</label>
+        <input type="text" id="vc" name="code" required inputmode="numeric" pattern="\d{6}" maxlength="8" autocomplete="one-time-code" placeholder="123456" style="max-width:200px;letter-spacing:.25em;font-family:monospace;font-size:18px;">
+        <div class="actions"><button class="btn" type="submit">Verify</button></div>
+    </form>
+    <% } %>
+
+    <% ticket.messages.forEach(function (m) { %>
+        <% if (m.from === 'event') { %>
+            <div class="event"><%= m.body %> &middot; <%= new Date(m.at).toLocaleString('en-GB') %></div>
+        <% } else if (m.from === 'staff') { %>
+            <div class="post staff"><div class="who">&#128172; <%= mode === 'owner' ? m.name : (ticket.category === 'ownership' ? 'Ownership' : botName + ' Support') %> <span class="tag">Staff</span></div><div class="when"><%= new Date(m.at).toLocaleString('en-GB') %></div><div class="body"><%= m.body %></div></div>
+        <% } else { %>
+            <div class="post"><div class="who"><%= ticket.username %> <span class="tag"><%= mode === 'owner' ? 'Member' : 'You' %></span></div><div class="when"><%= new Date(m.at).toLocaleString('en-GB') %></div><div class="body"><%= m.body %></div></div>
+        <% } %>
+    <% }) %>
+
+    <% if (mode === 'owner') { %>
+    <form class="card" action="/settings/security/staff/<%= ticket.id %>/reply" method="POST"><input type="hidden" name="_csrf" value="<%= csrfToken %>">
+        <h3 style="font-size:16px;margin-bottom:6px;">Reply</h3>
+        <textarea name="body" maxlength="<%= limits.max %>" placeholder="Write a reply… (shown to the member as <%= ticket.category === 'ownership' ? 'Ownership' : 'Support' %>)"></textarea>
+        <div class="actions">
+            <button class="btn" type="submit" name="action" value="reply">Send reply</button>
+            <button class="btn alt" type="submit" name="action" value="solve">Send &amp; mark solved</button>
+            <% if (ticket.status !== 'solved') { %><span class="hint" style="margin:0;">Leave the box empty and press “Send &amp; mark solved” to just close it.</span><% } %>
+            <% if (ticket.status === 'solved') { %><button class="btn alt" type="submit" name="action" value="reopen">Reopen</button><% } %>
+        </div>
+    </form>
+
+    <form class="card" action="/settings/security/staff/<%= ticket.id %>/delete" method="POST" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;" onsubmit="return confirm('Permanently delete <%= ticket.id %> and its whole conversation? This cannot be undone.');"><input type="hidden" name="_csrf" value="<%= csrfToken %>">
+        <div style="flex:1;min-width:220px;font-size:13px;color:var(--dim);">Owners can permanently delete this request and its conversation.</div>
+        <button class="btn bad" type="submit">Delete request</button>
+    </form>
+
+    <div class="card">
+        <label style="margin-top:0;">Member's private link (give it to them if they have no Discord DMs)</label>
+        <input type="text" class="copy" readonly value="<%= memberUrl %>" onclick="this.select()">
+    </div>
+    <% } else { %>
+    <form class="card" action="/support/staff/<%= ticket.id %>/reply" method="POST"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><input type="hidden" name="key" value="<%= ticket.key %>">
+        <h3 style="font-size:16px;margin-bottom:6px;"><%= ticket.status === 'solved' ? 'Need more help?' : 'Add a reply' %></h3>
+        <% if (ticket.status === 'solved') { %><p class="hint" style="margin:0 0 8px;">This request is solved. Replying reopens it.</p><% } %>
+        <textarea name="body" required maxlength="<%= limits.max %>" placeholder="Write your reply…"></textarea>
+        <p class="hint">Never include passwords or login codes.</p>
+        <div class="actions"><button class="btn" type="submit"><%= ticket.status === 'solved' ? 'Reply and reopen' : 'Send reply' %></button></div>
+    </form>
+    <% } %>
+<% } %>
+</div>
+</body>
+</html>

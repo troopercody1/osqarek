@@ -77,7 +77,7 @@ const articles = (typeof locals.articles !== 'undefined' && Array.isArray(locals
     <span class="sp"></span>
     <a class="homebtn" href="/login"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10"/></svg>Home</a>
     <% if (supportUrl) { %><a class="link" href="<%= supportUrl %>" rel="noopener" target="_blank">Join the server</a><% } %>
-    <a class="link" href="/terms">Terms</a><a class="link" href="/privacy">Privacy</a>
+    <a class="link" href="/support/staff">Staff account</a><a class="link" href="/terms">Terms</a><a class="link" href="/privacy">Privacy</a>
     <a class="btn alt" href="/support/my-requests">My Help Requests</a>
     <% if (member) { %>
     <form method="POST" action="/support/logout" style="display:contents;"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><button class="link as-btn" type="submit" title="Signed in as <%= member.username %>">Log out (<%= member.username %>)</button></form>
@@ -116,6 +116,8 @@ const articles = (typeof locals.articles !== 'undefined' && Array.isArray(locals
         <div><h3>Still need help?</h3><p>Send us a request and a staff member will get back to you.<% if (supportUrl) { %> Or ask in the <a href="<%= supportUrl %>" rel="noopener" target="_blank">Discord server</a> for the fastest reply.<% } %></p></div>
         <a class="btn" href="/support/request">Submit a request</a>
     </div>
+
+    <div class="note" style="border-left-color:#ffc857;"><b style="color:#f3f1ff;">Are you staff?</b> <a href="/support/staff">Staff account</a> covers a locked login, password help, rank and dashboard access, and a private way to contact the owners.</div>
 
     <div class="note">If someone is in danger or a message involves a serious threat, report it to Discord as well: <a href="https://discord.com/safety" rel="noopener" target="_blank">discord.com/safety</a>. Staff here can’t act on things that happen outside the server.</div>
 </div>

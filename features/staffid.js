@@ -12,6 +12,9 @@
 //                 rotation metadata (never the ID itself): which generation the ID is, when it was created and who/what
 //                 rotated it last ("Security Recovery", an owner's name, ...). Support can see this without seeing the ID.
 //
+// The Help Center staff-support form (SS- tickets, features/staffsupport.js) never asks for the whole ID: it asks for the first
+// 2 digits and the last 4 digits, which partsMatch() checks against the decrypted ID.
+//
 // Only dashboard OWNERS may reveal a full Staff ID (and every reveal is logged by the caller), because the ID is part
 // of the recovery chain. Every unlock (SEC- recovery) rotates it: old ID dead, new ID generated and DM'd.
 //
@@ -71,6 +74,19 @@ module.exports = function makeStaffIdTools(getDb) {
             const id = Buffer.concat([d.update(Buffer.from(ct, 'hex')), d.final()]).toString('utf8');
             return RE.test(id) ? id : null;
         } catch { return null; }
+    }
+    // Checks the first 2 digits and the last 4 digits of an ID (the partial proof the Help Center asks for) so nobody has to
+    // type the whole secret into a public form. Returns true / false, or null when the plain ID can't be read back
+    // (hash-only build, or encrypted with another key), because then the first 2 digits can't be checked.
+    function partsMatch(account, first2, last4) {
+        const f = String(first2 || '').trim();
+        const l = String(last4 || '').trim();
+        if (!account || !/^\d{2}$/.test(f) || !/^\d{4}$/.test(l)) return false;
+        const id = reveal(account);
+        if (!id) return null;
+        const a = same(id.slice(0, 2), f);
+        const b = same(id.slice(-4), l); // both are always compared
+        return a && b;
     }
     function store(account, id) {
         account.staffIdHash = hash(id);
@@ -144,5 +160,5 @@ module.exports = function makeStaffIdTools(getDb) {
         return true;
     }
 
-    return { RE, normalize, matches, findAccount, mask, issue, migrate, reveal, meta };
+    return { RE, normalize, matches, findAccount, mask, issue, migrate, reveal, meta, partsMatch };
 };

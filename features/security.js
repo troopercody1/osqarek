@@ -42,6 +42,20 @@
 //     generated -> new Staff ID DM'd -> ticket closed.
 //     Owners can also delete SEC- requests.
 //
+// 6. IDENTITY CHECK (support team -> the staff member's DMs)
+//     Before acting on a SEC- or SS- request, the support team (or a dashboard owner) can send a 6-digit code to the Discord
+//     account linked to the staff login:  /security verify target:<username or SEC-/SS- id>  (or the "Send verification
+//     code" button on the request page in Settings -> Account security). Only the real owner of that Discord account sees the
+//     code. They prove it is them by typing it on their request page, or by reading it to the support member, who confirms
+//     it with /security verify-code. The code is NOT an unlock code (it never unlocks anything) and support never sees it.
+//     Codes are stored hashed, expire after 10 min, allow 3 tries, 60s between sends, 5 sends/hour per login.
+//     A passed check is stamped on the request ("Identity verified") so everybody handling it can see it.
+//
+// 7. STAFF SUPPORT (SS-XXXXXX)  ->  features/staffsupport.js ("Help Center > Staff account", /support/staff)
+//     General staff support and "contact ownership" requests. They need the username plus the FIRST 2 and LAST 4 digits of
+//     the Staff ID. They never lock or suspend a login. They are read in Settings -> Account security and use the same
+//     identity check. Ownership requests DM the dashboard owners straight away (the others follow SECURITY_TICKET_DM_OWNERS).
+//
 // Who is the "bot support team"? The Bot Owner (botowner.js) plus every Discord ID in
 //   SECURITY_SUPPORT_IDS=id1,id2,id3       (optional, comma separated)
 // Optional env:
@@ -205,7 +219,7 @@ function hit(key, windowMs) {
 function bucketFor(req) {
     const m = req.method;
     if (m === 'GET' || m === 'HEAD' || m === 'OPTIONS') return 'general';
-    if (req.path === '/auth/verify-admin' || req.path.startsWith('/auth/unlock') || req.path.startsWith('/support/security')) return 'auth';
+    if (req.path === '/auth/verify-admin' || req.path.startsWith('/auth/unlock') || req.path.startsWith('/support/security') || req.path.startsWith('/support/staff')) return 'auth';
     return 'post';
 }
 function tooMany(req, res, seconds, message) {
@@ -492,6 +506,113 @@ async function verifyUnlockOtp(account, code) {
 }
 
 
+// ---------- identity check: support team -> the staff member's DMs ----------
+// Not an unlock code: it only proves that whoever is on the other end of a request controls the Discord account linked to
+// the staff login. State lives on the account (account.security.idCheck) and the result is stamped on the request.
+const VERIFY_TTL_MS = 10 * 60000;
+const VERIFY_MAX_TRIES = 3;
+const VERIFY_RESEND_MS = 60000;
+const VERIFY_MAX_SENDS_PER_HOUR = 5;
+const verifyHash = (accountId, code) => crypto.createHmac('sha256', process.env.SESSION_SECRET || 'fallback-secret').update(`identity:${accountId}:${code}`).digest('hex');
+const VERIFY_SEND_MSG = {
+    no_discord: 'That login has no Discord account linked, so no code can be sent.',
+    cooldown: 'A code was just sent. Wait a minute before sending another one.',
+    limit: 'Too many codes were sent for this login in the last hour.',
+    dm_failed: "The code couldn't be delivered (their Discord DMs may be closed).",
+};
+const staffTickets = () => { const c = ctxOrNull(); return c ? store(c.db, 'staffsupport', { tickets: {} }).tickets : {}; };
+
+// "SEC-XXXXXX" / "SS-XXXXXX" -> { ticket, kind }
+function findAnyTicket(id) {
+    const key = String(id || '').trim().toUpperCase();
+    if (/^SEC-[0-9A-F]{6}$/.test(key)) return { ticket: tickets()[key] || null, kind: 'SEC' };
+    if (/^SS-[0-9A-F]{6}$/.test(key)) return { ticket: staffTickets()[key] || null, kind: 'SS' };
+    return { ticket: null, kind: null };
+}
+// A username (any case) or a SEC-/SS- request id -> { account, ticket }
+function resolveTarget(value) {
+    const c = ctxOrNull();
+    const v = String(value || '').trim();
+    const { ticket } = findAnyTicket(v);
+    const accounts = c?.getAdminUsers?.() || [];
+    if (ticket) return { ticket, account: accounts.find((a) => a.id === ticket.accountId) || null };
+    return { ticket: null, account: accounts.find((a) => a.username.toLowerCase() === v.toLowerCase()) || null };
+}
+
+// result.ok false + reason: 'no_discord' | 'cooldown' | 'limit' | 'dm_failed'
+async function sendVerifyOtp(account, { by = 'the support team', ticketId = null } = {}) {
+    const s = sec(account);
+    if (!account.discordId) return { ok: false, reason: 'no_discord' };
+    const t = now();
+    if (s.idCheck && t - (s.idCheck.sentAt || 0) < VERIFY_RESEND_MS) return { ok: false, reason: 'cooldown' };
+    s.idCheckSends = (s.idCheckSends || []).filter((x) => t - x < 3600000);
+    if (s.idCheckSends.length >= VERIFY_MAX_SENDS_PER_HOUR) return { ok: false, reason: 'limit' };
+
+    const code = String(crypto.randomInt(0, 1000000)).padStart(6, '0');
+    s.idCheck = { hash: verifyHash(account.id, code), exp: t + VERIFY_TTL_MS, tries: 0, sentAt: t, by: truncate(by, 80), ticketId: ticketId || null };
+    const delivered = await dmUser(account.discordId, { embeds: [brandEmbed({
+        title: '🛡️ Identity check from the support team',
+        description: `**${truncate(by, 80)}** from the support team asked to confirm it's really you${ticketId ? ` on request **${ticketId}**` : ''}.\n\n` +
+            `Your code: **\`${code}\`**\nIt expires ${ts(t + VERIFY_TTL_MS, 'R')} and works once.\n\n` +
+            `**What to do:** type it on your support request page, or read it to the support member who is helping you with this request.\n` +
+            `**If you didn't contact support or weren't contacted by them, don't use it.** Ignore this message and tell an owner.\n` +
+            `This is not an unlock code and it doesn't change anything on your account. Never share it anywhere else.`,
+        color: 0x5865F2,
+    })] });
+    if (!delivered) { s.idCheck = null; await persist(); return { ok: false, reason: 'dm_failed' }; }
+    s.idCheckSends.push(t);
+    event(`Identity-check code sent for "${account.username}" by ${truncate(by, 80)}${ticketId ? ` (${ticketId})` : ''}.`);
+    await persist();
+    return { ok: true };
+}
+
+// result.reason: 'expired' | 'invalid' | 'too_many'.  `ticket` = the request the code is being entered on (if any).
+async function checkVerifyOtp(account, code, { ticket = null, via = 'website' } = {}) {
+    const s = sec(account);
+    const t = now();
+    const c = s.idCheck;
+    if (!c || c.exp < t) { s.idCheck = null; return { ok: false, reason: 'expired' }; }
+    if (ticket && c.ticketId && c.ticketId !== ticket.id) return { ok: false, reason: 'expired' }; // the code was sent for another request
+    c.tries += 1;
+    const expected = Buffer.from(c.hash, 'hex');
+    const actual = Buffer.from(verifyHash(account.id, String(code)), 'hex');
+    const match = expected.length === actual.length && crypto.timingSafeEqual(expected, actual);
+    if (match) {
+        const target = ticket || (c.ticketId ? findAnyTicket(c.ticketId).ticket : null);
+        s.idCheck = null;
+        s.idVerifiedAt = t;
+        s.idVerifiedVia = via;
+        if (target) {
+            target.verifiedAt = t; target.verifiedBy = c.by; target.verifiedVia = via;
+            addTicketMessage(target, 'event', 'System', `✅ Identity verified: a one-time code sent by ${c.by} to the Discord account linked to this login was ${via === 'website' ? 'entered by the member on this page' : 'read back to the support team'}.`);
+        }
+        event(`Identity of "${account.username}" verified with a one-time code (sent by ${c.by}, ${via}).`);
+        await persist();
+        return { ok: true, ticketId: target?.id || null };
+    }
+    if (c.tries >= VERIFY_MAX_TRIES) {
+        s.idCheck = null;
+        event(`Identity-check code for "${account.username}" used up after ${VERIFY_MAX_TRIES} wrong tries.`);
+        await persist();
+        return { ok: false, reason: 'too_many' };
+    }
+    await persist();
+    return { ok: false, reason: 'invalid' };
+}
+const VERIFY_FAIL_MSG = { expired: 'Invalid or expired code. Ask the support team to send a new one.', invalid: 'Invalid or expired code.', too_many: 'Too many wrong codes. That code is no longer valid, so ask the support team to send a new one.' };
+
+// What the request pages show about the identity check.
+function verifyState(account, ticket) {
+    const c = account ? sec(account).idCheck : null;
+    const pending = !!(c && c.exp > now() && (!c.ticketId || !ticket || c.ticketId === ticket.id));
+    return {
+        pending, expiresAt: pending ? c.exp : null, sentBy: pending ? c.by : null, sentAt: pending ? c.sentAt : null,
+        verified: !!(ticket && ticket.verifiedAt), verifiedAt: ticket?.verifiedAt || null, verifiedBy: ticket?.verifiedBy || null, verifiedVia: ticket?.verifiedVia || null,
+        canSend: !!(account && account.discordId),
+    };
+}
+
+
 // ---------- support tickets (SEC-XXXXXX) ----------
 const TICKET_MSG_MAX = 3000;
 const TICKET_MAX_MESSAGES = 60;
@@ -548,8 +669,8 @@ function closeTicketsFor(account, text) {
 // Off by default: new SEC- requests and replies are posted to the mod log (no DMs to every owner/support member).
 // Set SECURITY_TICKET_DM_OWNERS=true to bring the old DM-everyone behaviour back.
 const DM_OWNERS_ON_TICKETS = String(process.env.SECURITY_TICKET_DM_OWNERS || 'false').toLowerCase() === 'true';
-async function notifyOwners(payload) {
-    if (!DM_OWNERS_ON_TICKETS) return;
+async function notifyOwners(payload, force = false) {
+    if (!DM_OWNERS_ON_TICKETS && !force) return;
     const c = ctxOrNull();
     const ids = new Set(supportIds());
     for (const a of (c?.getAdminUsers?.() || [])) if (a.rank === 'owner' && a.discordId) ids.add(String(a.discordId));
@@ -620,14 +741,14 @@ function register(ctx) {
 function registerSupportPages(ctx) {
     const { app } = ctx;
     const render = (res, view) => { res.set({ 'Referrer-Policy': 'no-referrer', 'Cache-Control': 'no-store' }); return res.render('security-support', view); };
-    const base = (req) => ({ botName: ctx.client?.user?.username || "OsQarek's Universe", error: null, msg: null, isNew: false, ticket: null, account: null, tickets: [], staffId: '', username: req.session?.unlockUsername || '', body: '', limits: { max: TICKET_MSG_MAX }, STATUS_LABEL });
+    const base = (req) => ({ botName: ctx.client?.user?.username || "OsQarek's Universe", error: null, msg: null, isNew: false, ticket: null, account: null, tickets: [], staffId: '', username: req.session?.unlockUsername || '', body: '', limits: { max: TICKET_MSG_MAX }, STATUS_LABEL, verify: null });
     const allowed = (req, ticket, key) => {
         if (!ticket) return false;
         if (keyMatches(ticket, key)) { (req.session.secKeys = req.session.secKeys || {})[ticket.id] = ticket.key; return true; }
         return !!req.session?.secKeys && keyMatches(ticket, req.session.secKeys[ticket.id]);
     };
     const accountOf = (ticket) => ctx.getAdminUsers().find((a) => a.id === ticket.accountId) || null;
-    const threadView = (req, ticket, extra = {}) => { const account = accountOf(ticket); return { ...base(req), mode: 'thread', ticket, account, staffIdMasked: maskedStaffId(account), locked: account ? sec(account).locked : false, ...extra }; };
+    const threadView = (req, ticket, extra = {}) => { const account = accountOf(ticket); return { ...base(req), mode: 'thread', ticket, account, staffIdMasked: maskedStaffId(account), locked: account ? sec(account).locked : false, verify: verifyState(account, ticket), ...extra }; };
 
     app.get('/support/security', (req, res) => render(res, { ...base(req), mode: 'form' }));
 
@@ -682,7 +803,21 @@ function registerSupportPages(ctx) {
     app.get('/support/security/:id', (req, res) => {
         const ticket = tickets()[String(req.params.id).toUpperCase()];
         if (!allowed(req, ticket, req.query.key)) return render(res, { ...base(req), mode: 'form', error: 'That request was not found, or the link is incomplete. Use the full link from your Discord DM.' });
-        render(res, threadView(req, ticket, { isNew: req.query.new === '1', msg: req.query.sent === '1' ? 'Reply sent.' : null }));
+        render(res, threadView(req, ticket, { isNew: req.query.new === '1', msg: req.query.sent === '1' ? 'Reply sent.' : (req.query.verified === '1' ? 'Thank you, your identity was verified.' : null) }));
+    });
+
+    // The member types the identity-check code the support team DM'd to their Discord.
+    app.post('/support/security/:id/verify', async (req, res) => {
+        const ticket = tickets()[String(req.params.id).toUpperCase()];
+        if (!allowed(req, ticket, req.body.key)) return res.redirect('/support/security');
+        const account = accountOf(ticket);
+        const code = String(req.body.code || '').replace(/\s+/g, '');
+        const fail = (error) => { addStrikeSoft(normIp(req.ip)); return render(res, threadView(req, ticket, { error })); };
+        if (!account || !/^\d{6}$/.test(code)) return fail(VERIFY_FAIL_MSG.invalid);
+        let r;
+        try { r = await checkVerifyOtp(account, code, { ticket, via: 'website' }); } catch (err) { console.error('❌ [security] identity check failed:', err.message); return render(res, threadView(req, ticket, { error: 'Something went wrong. Please try again.' })); }
+        if (r.ok) return res.redirect(`/support/security/${ticket.id}?verified=1`);
+        return fail(VERIFY_FAIL_MSG[r.reason] || VERIFY_FAIL_MSG.invalid);
     });
 
     app.post('/support/security/:id/reply', async (req, res) => {
@@ -734,8 +869,9 @@ function registerOwnerPage(ctx) {
         const blocks = Object.entries(bs).filter(([, b]) => b.until > t).map(([ip, b]) => ({ ip, reason: b.reason, until: b.until })).sort((a, b) => b.until - a.until);
         const allTickets = Object.values(tickets()).sort((a, b) => (a.status === 'solved') - (b.status === 'solved') || b.updatedAt - a.updatedAt);
         accounts.forEach((a) => { a.supportHold = sec(ctx.getAdminUsers().find((x) => x.id === a.id)).supportHold || null; a.openTicket = (openTicketFor(a.id) || {}).id || null; a.ticketCount = ticketsFor(a.id).length; });
+        const allStaff = Object.values(staffTickets()).sort((a, b) => (a.status === 'solved') - (b.status === 'solved') || b.updatedAt - a.updatedAt);
         res.render('security', {
-            user: req.session.user, accounts, blocks, otpEnabled: OTP_ENABLED, tickets: allTickets.slice(0, 40), STATUS_LABEL,
+            user: req.session.user, accounts, blocks, otpEnabled: OTP_ENABLED, tickets: allTickets.slice(0, 40), staffTickets: allStaff.slice(0, 40), STATUS_LABEL,
             msg: String(req.query.msg || '').slice(0, 200) || null, err: String(req.query.err || '').slice(0, 200) || null,
         });
     });
@@ -745,6 +881,17 @@ function registerOwnerPage(ctx) {
         if (!sec(a).locked) return back(res, 'msg', `${a.username} isn't locked.`, returnTo(req));
         const r = await unlockAccount(a, { by: `${req.session.user.username} (owner, dashboard)`, method: 'dashboard' });
         back(res, 'msg', `Unlocked ${a.username}. Sessions ended, new password required, Staff ID rotated${r?.staffIdDelivered ? ' and DM\'d' : ' (DM not delivered yet)'}.`, returnTo(req));
+    });
+    // Owners only (guard): DMs the identity-check code to the staff login behind a SEC- or SS- request. The code is never shown here.
+    app.post('/settings/security/verify-send/:id', guard, async (req, res) => {
+        const { ticket, kind } = findAnyTicket(req.params.id);
+        if (!ticket) return back(res, 'err', 'Request not found.');
+        const dest = kind === 'SS' ? `/settings/security/staff/${ticket.id}` : `/settings/security/ticket/${ticket.id}`;
+        const account = ctx.getAdminUsers().find((a) => a.id === ticket.accountId) || null;
+        if (!account) return back(res, 'err', 'That staff login no longer exists.', dest);
+        const r = await sendVerifyOtp(account, { by: `${req.session.user.username} (owner)`, ticketId: ticket.id });
+        if (!r.ok) return back(res, 'err', VERIFY_SEND_MSG[r.reason] || 'Could not send the code.', dest);
+        back(res, 'msg', `Verification code sent to the Discord account linked to ${account.username}. Ask them to type it on their request page.`, dest);
     });
     // Owners only (guard): reveals one full Staff ID, on demand, and logs it. It is never rendered inline.
     app.post('/settings/security/ticket/:id/reveal-id', guard, async (req, res) => {
@@ -771,7 +918,7 @@ function registerOwnerPage(ctx) {
     // ----- messages with locked / other staff logins -----
     const staffName = (req) => req.session.user.username;
     const ticketPage = (req, res, ticket, account, extra = {}) => res.render('security-ticket', {
-        user: req.session.user, selfId: req.session.staffId, ticket, account, staffIdMasked: maskedStaffId(account), staffIdFull: null, staffIdMeta: (idTools() && account) ? idTools().meta(account) : null, accountState: account ? sec(account) : {}, STATUS_LABEL, memberUrl: ticket ? memberLink(ticket) : null,
+        user: req.session.user, selfId: req.session.staffId, ticket, account, staffIdMasked: maskedStaffId(account), staffIdFull: null, staffIdMeta: (idTools() && account) ? idTools().meta(account) : null, accountState: account ? sec(account) : {}, verify: verifyState(account, ticket), STATUS_LABEL, memberUrl: ticket ? memberLink(ticket) : null,
         limits: { max: TICKET_MSG_MAX }, msg: String(req.query.msg || '').slice(0, 200) || null, err: String(req.query.err || '').slice(0, 200) || null, ...extra,
     });
     const ticketOr404 = (req, res) => {
@@ -879,7 +1026,9 @@ function describe(a) {
         (s.supportHold ? `\n🆘 Suspended: support request ${s.supportHold} open (owner must unlock)` : '') +
         (s.locked && s.otpBlocked ? '\n⚠️ Code-unlock disabled (3 wrong codes) — support must unlock' : '') +
         (s.locked ? `\nLocked ${ts(s.lockedAt)} by ${s.lockedBy || 'System'} — ${s.lockedReason || 'no reason'}` : '') +
-        (s.unlockedAt ? `\nLast unlocked ${ts(s.unlockedAt)} by ${s.unlockedBy || 'unknown'}` : '');
+        (s.unlockedAt ? `\nLast unlocked ${ts(s.unlockedAt)} by ${s.unlockedBy || 'unknown'}` : '') +
+        (s.idCheck && s.idCheck.exp > now() ? `\n⏳ Identity-check code sent ${ts(s.idCheck.sentAt)} by ${s.idCheck.by}, not entered yet` : '') +
+        (s.idVerifiedAt ? `\n✅ Identity last verified ${ts(s.idVerifiedAt)} (${s.idVerifiedVia === 'website' ? 'member typed the code' : 'code read back to support'})` : '');
 }
 
 const commands = {
@@ -918,6 +1067,22 @@ const commands = {
             await lockAccount(a, { reason: options.getString('reason') || 'Locked by the support team', by: `${user.tag} (support)` });
             return interaction.editReply(`🔒 Locked **${a.username}**.`);
         }
+        if (sub === 'verify') {
+            const { account: a, ticket } = resolveTarget(options.getString('target'));
+            if (!a) return interaction.editReply('❌ No staff login or SEC-/SS- request matches that.');
+            const r = await sendVerifyOtp(a, { by: user.tag, ticketId: ticket?.id || null });
+            if (!r.ok) return interaction.editReply(`❌ ${VERIFY_SEND_MSG[r.reason] || 'Could not send the code.'}`);
+            return interaction.editReply(`📨 A 6-digit code was DM'd to the Discord account linked to **${a.username}**${ticket ? ` for **${ticket.id}**` : ''} (you can't see it, only they can). Ask them to type it on their request page, or to read it to you and then run \`/security verify-code\`. It expires in 10 minutes.`);
+        }
+        if (sub === 'verify-code') {
+            const { account: a, ticket } = resolveTarget(options.getString('target'));
+            if (!a) return interaction.editReply('❌ No staff login or SEC-/SS- request matches that.');
+            const code = String(options.getString('code') || '').replace(/\s+/g, '');
+            if (!/^\d{6}$/.test(code)) return interaction.editReply('❌ The code is 6 digits.');
+            const r = await checkVerifyOtp(a, code, { ticket, via: 'support' });
+            if (r.ok) return interaction.editReply(`✅ Verified: that was the code sent to **${a.username}**'s Discord${r.ticketId ? `, and **${r.ticketId}** is now marked as identity verified` : ''}.`);
+            return interaction.editReply(`❌ ${VERIFY_FAIL_MSG[r.reason] || VERIFY_FAIL_MSG.invalid}`);
+        }
         if (sub === 'blocked') {
             const bs = blockStore() || {};
             const rows = Object.entries(bs).filter(([, b]) => b.until > now());
@@ -938,6 +1103,7 @@ const commands = {
 };
 
 const userOpt = { name: 'username', description: 'Dashboard staff username', type: 3, required: true, max_length: 64 };
+const targetOpt = { name: 'target', description: 'Staff username, or a SEC-/SS- request ID', type: 3, required: true, max_length: 64 };
 const definitions = [{
     name: 'security',
     description: 'Locked staff accounts and blocked IPs (bot support team only)',
@@ -946,6 +1112,8 @@ const definitions = [{
         { name: 'status', description: 'Security status of one dashboard account', type: 1, options: [userOpt] },
         { name: 'unlock', description: 'Unlock a locked dashboard account', type: 1, options: [userOpt] },
         { name: 'lock', description: 'Lock a dashboard account', type: 1, options: [userOpt, { name: 'reason', description: 'Why', type: 3, required: false, max_length: 200 }] },
+        { name: 'verify', description: "DM a one-time code to a staff member to check it's really them", type: 1, options: [targetOpt] },
+        { name: 'verify-code', description: 'Confirm the code a staff member read back to you', type: 1, options: [targetOpt, { name: 'code', description: 'The 6-digit code they read to you', type: 3, required: true, min_length: 6, max_length: 8 }] },
         { name: 'blocked', description: 'List blocked IPs', type: 1 },
         { name: 'unblock', description: 'Unblock an IP', type: 1, options: [{ name: 'ip', description: 'IP address', type: 3, required: true, max_length: 64 }] },
     ],
@@ -971,7 +1139,15 @@ async function tick() {
     if (hits.size > 50000) hits.clear();
 }
 
-function init(ctx) { register(ctx); }
+function init(ctx) {
+    register(ctx);
+    // Help Center > Staff account (SS- requests). It gets the helpers it needs from here so the two files never require each other.
+    require('./staffsupport').register(ctx, {
+        sec, findAccount, normIp, maskIp, addStrikeSoft, dmUser, notifyOwners, logToModLog, event, persist, cleanText, keyMatches,
+        verifyState, checkVerifyOtp, VERIFY_FAIL_MSG, isOwnerSession, staffTickets, addTicketMessage, ticketEmbed,
+        idTools, baseUrl, STATUS_LABEL, TICKET_MSG_MAX, TICKET_MAX_MESSAGES, TICKET_REPLY_LIMIT, TICKET_KEEP,
+    });
+}
 
 module.exports = {
     // feature-module shape (features/index.js)
@@ -980,4 +1156,5 @@ module.exports = {
     middleware, checkInteraction, preLogin, onLoginFailure, onLoginSuccess,
     // exposed for other modules / tests
     lockAccount, unlockAccount, sendUnlockOtp, verifyUnlockOtp, isSupportTeam, LOCKED_MESSAGE,
+    sendVerifyOtp, checkVerifyOtp,
 };

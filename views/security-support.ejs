@@ -50,7 +50,7 @@
 
 <div class="wrap">
 <% if (mode === 'list') { %>
-    <div class="crumb"><a href="/support">Help Center</a> &rsaquo; Locked login &rsaquo; Your requests</div>
+    <div class="crumb"><a href="/support">Help Center</a> &rsaquo; <a href="/support/staff">Staff account</a> &rsaquo; Locked login &rsaquo; Your requests</div>
     <h1>Your security requests</h1>
     <p class="sub">Staff ID <b style="color:#f3f1ff"><%= staffIdMasked %></b> &middot; login <b style="color:#f3f1ff"><%= account.username %></b></p>
     <div class="card" style="padding:0;">
@@ -66,9 +66,9 @@
     </div>
     <p class="hint"><a href="/support/security">&larr; Back</a></p>
 <% } else if (mode === 'form') { %>
-    <div class="crumb"><a href="/support">Help Center</a> &rsaquo; Staff account &rsaquo; Locked login</div>
+    <div class="crumb"><a href="/support">Help Center</a> &rsaquo; <a href="/support/staff">Staff account</a> &rsaquo; Locked login</div>
     <h1>Locked dashboard account</h1>
-    <p class="sub">Use this form if your staff login is locked and you can't unlock it with a code. Opening a request <b>suspends the account until a dashboard owner unlocks it</b>, and unlocking with a code is switched off meanwhile. Your request gets a reference like <b>SEC-XXXXXX</b>.</p>
+    <p class="sub">Use this form if your staff login is locked and you can't unlock it with a code. Opening a request <b>suspends the account until a dashboard owner unlocks it</b>, and unlocking with a code is switched off meanwhile. Your request gets a reference like <b>SEC-XXXXXX</b>. Need something else, like password help or a message for the owners? See <a href="/support/staff">Staff account</a>.</p>
 
     <% if (error) { %><div class="flash bad"><%= error %></div><% } %>
 
@@ -94,12 +94,13 @@
         <div class="actions"><button class="btn" type="submit">Open support request</button></div>
     </form>
 <% } else { %>
-    <div class="crumb"><a href="/support">Help Center</a> &rsaquo; Locked login &rsaquo; <%= ticket.id %></div>
+    <div class="crumb"><a href="/support">Help Center</a> &rsaquo; <a href="/support/staff">Staff account</a> &rsaquo; Locked login &rsaquo; <%= ticket.id %></div>
     <h1>Support request <%= ticket.id %></h1>
     <div class="meta">
         <span class="pill st-<%= ticket.status %>"><%= STATUS_LABEL[ticket.status] %></span>
         <span>Login: <b style="color:#f3f1ff"><%= ticket.username %></b></span>
         <span>Staff ID: <b style="color:#f3f1ff"><%= staffIdMasked %></b></span>
+        <% if (verify && verify.verified) { %><span class="pill st-solved">&#10003; Identity verified</span><% } %>
         <span>Opened <%= new Date(ticket.createdAt).toLocaleString('en-GB') %></span>
         <span>Last activity <%= new Date(ticket.updatedAt).toLocaleString('en-GB') %></span>
     </div>
@@ -114,6 +115,16 @@
     <div class="flash warn">&#128274; Your account is <b>suspended</b>. A dashboard owner has to unlock it. After that, log in with your current password and you will be asked to set a new one.</div>
     <% } else if (account && ticket.createdBy === 'member') { %>
     <div class="flash ok">&#128275; Your account was unlocked. Log in with your current password, then set a new password when asked. <a href="/auth/admin">Go to login</a></div>
+    <% } %>
+
+    <% if (verify && !verify.verified && verify.pending) { %>
+    <form class="card" action="/support/security/<%= ticket.id %>/verify" method="POST"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><input type="hidden" name="key" value="<%= ticket.key %>">
+        <h3 style="font-size:16px;margin-bottom:6px;">Enter your verification code</h3>
+        <p class="hint" style="margin-top:0;">The support team sent a 6-digit code to your Discord DMs to check it's really you. Type it here (it expires <%= new Date(verify.expiresAt).toLocaleTimeString('en-GB') %>), or read it to the support member who is helping you. Only use it if you opened this request or were contacted about it. This is not an unlock code.</p>
+        <label for="vc">6-digit code</label>
+        <input type="text" id="vc" name="code" required inputmode="numeric" pattern="\d{6}" maxlength="8" autocomplete="one-time-code" placeholder="123456" style="max-width:200px;letter-spacing:.25em;font-family:monospace;font-size:18px;">
+        <div class="actions"><button class="btn" type="submit">Verify</button></div>
+    </form>
     <% } %>
 
     <% ticket.messages.forEach(function (m) { %>
