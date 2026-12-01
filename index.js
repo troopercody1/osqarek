@@ -1354,7 +1354,10 @@ supportThreads.registerRoutes(app, {
 access.registerRoutes(app, {
     getDb: () => db,
     getClient: () => client,
-    isAdminRank, getAdminUsers, currentStaff, isBotOwnerLogin, safeSave
+    isAdminRank, getAdminUsers, safeSave,
+    // currentStaff / isBotOwnerLogin are consts declared further down this file, so wrap them (calling them here directly hits the temporal dead zone)
+    currentStaff: (req) => currentStaff(req),
+    isBotOwnerLogin: (req) => isBotOwnerLogin(req)
 });
 
 app.get("/admin/filter/:type", checkAuth, async (req, res) => {
