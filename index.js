@@ -180,6 +180,7 @@ const { sendStatusChangeEmail } = mailbox;
 
 // Help Center threads: member replies, staff replies, statuses (Open / Awaiting your reply / Solved).
 const supportThreads = require('./features/support');
+const access = require('./features/access'); // per-user bot / Modmail blocks (Settings -> Access control)
 const helpCenter = require('./features/helpcenter');
 
 // Runs slash-command registration in the background. This is intentionally
@@ -573,6 +574,9 @@ app.use((req, res, next) => {
         maintenanceWhitelist.push('/settings/staff/add');
         maintenanceWhitelist.push('/settings/staff/revoke');
         maintenanceWhitelist.push('/settings/staff/edit');
+        maintenanceWhitelist.push('/settings/access');
+        maintenanceWhitelist.push('/settings/access/set');
+        maintenanceWhitelist.push('/settings/access/remove');
     }
     const isMailPath = isAdminRank(req.session?.user) && (req.path === '/settings/mail' || req.path.startsWith('/settings/mail/'));
     // Locked-account and staff-support pages (/support/security, /support/staff) stay reachable in maintenance mode (security.js, staffsupport.js).
@@ -617,7 +621,7 @@ function checkAuth(req, res, next) {
 // No login required. Optional env vars: SUPPORT_INVITE_URL (Discord invite) and
 // LEGAL_CONTACT_EMAIL. Bump LEGAL_LAST_UPDATED whenever the wording in
 // views/terms.ejs or views/privacy.ejs changes.
-const LEGAL_LAST_UPDATED = 'November 29, 2026';
+const LEGAL_LAST_UPDATED = 'November 30, 2026';
 const legalLocals = () => ({
     botName: client?.user?.username || "OsQarek’s Universe",
     updated: LEGAL_LAST_UPDATED,
@@ -1344,6 +1348,13 @@ supportThreads.registerRoutes(app, {
     getClient: () => client,
     isAdminRank, safeSave, sendDiscordWebhook, legalLocals,
     baseUrl: PUBLIC_BASE_URL
+});
+
+// Access control: /settings/access (turn the bot or Modmail off for specific Discord user IDs, staff included)
+access.registerRoutes(app, {
+    getDb: () => db,
+    getClient: () => client,
+    isAdminRank, getAdminUsers, currentStaff, isBotOwnerLogin, safeSave
 });
 
 app.get("/admin/filter/:type", checkAuth, async (req, res) => {
@@ -2576,6 +2587,7 @@ let db = {
     spamOffences: {}, // userId -> { count, lastOffenseAt } for repeat-offender escalation; resets after 30 days of no spam mutes
     tempChannels: {}, // channelId -> { ownerId, guildId, type, pairId, allowed, createdAt }
     tempChannelBlocked: [], // userIds blocked from creating/joining temp channels
+    accessBlocks: {}, // userId -> { bot, modmail, reason, by, at }; managed in Settings -> Access control (features/access.js)
     tempChannelMessageId: null, // message ID of the standing "Create Temp Channel" embed
 
     // The save function is now a method INSIDE the db object
@@ -3596,8 +3608,9 @@ const features = require('./features');
 
 // --- COMMAND HANDLER ---
 client.on('interactionCreate', async (interaction) => {
-    // 1. FIREWALL: Check if user is banned from bot
-    if (db.ignoredUsers && db.ignoredUsers.includes(interaction.user.id)) {
+    // 1. FIREWALL: people switched off in Settings -> Access control (staff included) or banned with /userignore
+    if (access.isBlocked(db, interaction.user.id, 'bot')) {
+        if (interaction.isAutocomplete?.()) return interaction.respond([]).catch(() => { });
         return interaction.reply({
             content: "🚫 Your access to the Universe Bot has been restricted.",
             flags: MessageFlags.Ephemeral
@@ -6926,7 +6939,7 @@ client.on('messageCreate', async (message) => {
     // --- SUGGESTION CHANNEL ---
     // Anything typed in this channel gets deleted and reposted as a suggestion
     // embed with vote/deny/staff-warn reactions, instead of using /suggest.
-    if (process.env.SUGGEST_CHANNEL && message.channel.id === process.env.SUGGEST_CHANNEL) {
+    if (process.env.SUGGEST_CHANNEL && message.channel.id === process.env.SUGGEST_CHANNEL && !access.isBlocked(db, message.author.id, 'bot')) {
         if (!message.content?.trim() && message.attachments.size === 0) return;
 
         const suggestEmbed = createEmbed({
@@ -6960,7 +6973,7 @@ client.on('messageCreate', async (message) => {
     // --- CONFESSIONS CHANNEL ---
     // Anything typed here is deleted and reposted as an anonymous confession.
     try {
-        if (await confessionChannel.handleConfessionChannelMessage(message, { client, db, safeSave })) return;
+        if (!access.isBlocked(db, message.author.id, 'bot') && await confessionChannel.handleConfessionChannelMessage(message, { client, db, safeSave })) return;
     } catch (err) {
         console.error('❌ [confess] channel message handler failed:', err.message);
         return;
@@ -7544,6 +7557,7 @@ client.on('messageCreate', async (message) => {
     if (message.author.bot) return;
     if (db.modmailEnabled === false) return;
     if (message.guild) return; // Only handle DMs here
+    if (access.isBlocked(db, message.author.id, 'modmail')) return; // switched off in Settings -> Access control: ignore silently
 
     if (!db.modLogChannel) {
         return message.reply("⚠️ Sorry, this server hasn't set up a relay channel yet. Staff won't see your message.").catch(() => {});
@@ -7589,6 +7603,7 @@ client.on('messageCreate', async (message) => {
 
     // 1. GLOBAL TOGGLE CHECK
     if (db.aiEnabled === false) return;
+    if (access.isBlocked(db, message.author.id, 'bot')) return; // switched off in Settings -> Access control
 
     // 2. CONTEXT CHECK (Mention only, since DMs are excluded above)
     const isMentioned = message.mentions.has(client.user);

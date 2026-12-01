@@ -490,6 +490,27 @@
         </div>
     </div>
 
+    <!-- ══════════════════════════════════════
+         ACCESS CONTROL (turn the bot / Modmail off for specific Discord IDs)
+    ══════════════════════════════════════ -->
+    <div class="section">
+        <div class="section-label">Access control</div>
+        <div class="card">
+            <a href="/settings/access" class="row clickable" style="text-decoration:none;">
+                <div class="row-icon" style="background:#1e1a45;">
+                    <span style="color:#d6d2f5;">&#128683;</span>
+                </div>
+                <div class="row-body">
+                    <div class="row-title">Blocked users</div>
+                    <div class="row-desc">Disable the entire bot or just Modmail for specific Discord user IDs, staff included</div>
+                </div>
+                <div class="row-end">
+                    <span class="chevron" style="transform:rotate(-90deg);">&#8964;</span>
+                </div>
+            </a>
+        </div>
+    </div>
+
     <% if (user && user.rank === 'owner') { %>
     <!-- ══════════════════════════════════════
          SECURITY (owners only)

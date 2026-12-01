@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Access control</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=Figtree:wght@400..700&display=swap" rel="stylesheet">
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body { font-family: 'Figtree', 'Segoe UI', system-ui, sans-serif; background-color: #0f0d27; color: #d6d2f5; padding: 40px 20px; }
+        .page { max-width: 880px; margin: 0 auto; }
+        a { color: #a58bff; text-decoration: none; } a:hover { color: #8ecbff; }
+        a.back { font-size: 13px; display: inline-flex; gap: 6px; margin-bottom: 24px; }
+        h1 { color: #a58bff; font-size: 22px; font-weight: 600; margin-bottom: 4px; }
+        .page-sub { font-size: 13px; color: #8f8abf; margin-bottom: 20px; }
+        .flash { padding: 10px 14px; border-radius: 8px; font-size: 13px; margin-bottom: 18px; border: 1px solid; }
+        .flash.ok  { background: rgba(158,206,106,.1); color: #5fe3a1; border-color: #5fe3a1; }
+        .flash.bad { background: rgba(255,107,138,.1); color: #ff6b8a; border-color: #ff6b8a; }
+        .card { background: #171337; border: 1px solid #2a2561; border-radius: 12px; overflow: hidden; margin-bottom: 18px; }
+        .pad { padding: 18px; }
+        .toolbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 14px; }
+        .toolbar form { display: flex; gap: 8px; flex: 1; min-width: 220px; }
+        input[type=text], select, textarea { background: #171337; border: 1px solid #2a2561; color: #f3f1ff; padding: 8px 10px; border-radius: 6px; width: 100%; font-family: 'Figtree', 'Segoe UI', system-ui, sans-serif; font-size: 13px; }
+        select { width: auto; }
+        textarea { min-height: 150px; resize: vertical; line-height: 1.5; }
+        input:focus, textarea:focus, select:focus { outline: none; border-color: #a58bff; }
+        .btn { font-size: 13px; font-weight: 500; padding: 7px 14px; border-radius: 6px; border: 1px solid #2a2561; background: #171337; color: #f3f1ff; cursor: pointer; font-family: 'Figtree', 'Segoe UI', system-ui, sans-serif; white-space: nowrap; display: inline-block; }
+        .btn:hover { background: #252636; color: #f3f1ff; }
+        .btn-primary { background: #7c4dff; color: #fff; border-color: transparent; } .btn-primary:hover { background: #6a3df0; color: #fff; }
+        .btn-solve { background: #0f2c22; color: #5fe3a1; border-color: #2c4a2c; } .btn-solve:hover { background: #213a21; color: #5fe3a1; }
+        .btn.active { border-color: #a58bff; color: #a58bff; }
+        .pill { font-size: 11px; font-weight: 600; padding: 2px 9px; border-radius: 99px; white-space: nowrap; }
+        .st-open { background: #211a52; color: #a58bff; } .st-awaiting { background: #33290f; color: #ffc857; } .st-solved { background: #0f2c22; color: #5fe3a1; }
+        .row { display: flex; align-items: center; gap: 14px; padding: 13px 16px; border-bottom: 1px solid #2a2561; color: inherit; }
+        .row:last-child { border-bottom: none; } .row:hover { background: #1e1a45; }
+        .row-main { flex: 1; min-width: 0; }
+        .row-subj { font-size: 13.5px; color: #f3f1ff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .row-sub { font-size: 12px; color: #8f8abf; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .row-end { text-align: right; flex-shrink: 0; font-size: 11px; color: #8f8abf; line-height: 1.6; }
+        .needs .row-subj { font-weight: 600; }
+        .empty { padding: 28px; text-align: center; font-size: 13px; color: #8f8abf; }
+        .head { display: flex; gap: 12px; align-items: flex-start; flex-wrap: wrap; margin-bottom: 14px; }
+        .head h1 { flex: 1; min-width: 240px; color: #f3f1ff; font-size: 19px; }
+        .meta { display: grid; grid-template-columns: 110px 1fr; gap: 6px 14px; font-size: 12.5px; padding: 16px 18px; }
+        .meta dt { color: #8f8abf; } .meta dd { color: #d6d2f5; word-break: break-word; }
+        .msg { padding: 16px 18px; border-bottom: 1px solid #2a2561; }
+        .msg:last-child { border-bottom: none; }
+        .msg.staff { background: #1c1e2e; }
+        .msg-top { font-size: 12px; color: #8f8abf; margin-bottom: 8px; display: flex; gap: 8px; align-items: center; }
+        .msg-top b { color: #f3f1ff; font-weight: 600; font-size: 13px; }
+        .tag { font-size: 10px; padding: 1px 7px; border-radius: 99px; background: #211a52; color: #a58bff; }
+        .msg-body { white-space: pre-wrap; word-wrap: break-word; overflow-wrap: anywhere; font-size: 13.5px; line-height: 1.6; color: #f3f1ff; }
+        .event { text-align: center; font-size: 11.5px; color: #8f8abf; padding: 10px; border-bottom: 1px solid #2a2561; }
+        label { font-size: 12px; color: #8f8abf; display: block; margin: 0 0 6px; }
+        .reply-actions { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; align-items: center; }
+        .small { font-size: 12px; color: #8f8abf; line-height: 1.6; }
+        .warn { background: rgba(224,175,104,.08); border: 1px solid #5a4a28; color: #ffc857; border-radius: 8px; padding: 9px 12px; font-size: 12.5px; margin-bottom: 14px; }
+        h1, h2, h3 { font-family: 'Bricolage Grotesque', 'Segoe UI', system-ui, sans-serif; letter-spacing: -.01em; }
+    :focus-visible { outline: 2px solid #ffc857; outline-offset: 2px; }
+    @media (prefers-reduced-motion: reduce) { * { transition: none !important; scroll-behavior: auto !important; } }
+</style>
+<style>
+    .pill.p-bot { background: #3a1522; color: #ff6b8a; } .pill.p-mail { background: #33290f; color: #ffc857; } .pill.p-staff { background: #211a52; color: #a58bff; }
+    .chk { display: flex; gap: 10px; align-items: flex-start; margin: 0 0 10px; font-size: 13px; color: #d6d2f5; cursor: pointer; }
+    .chk input { width: auto; margin-top: 3px; accent-color: #7c4dff; }
+    .chk small { display: block; color: #8f8abf; font-size: 12px; margin-top: 2px; }
+    .field { margin-bottom: 14px; }
+    .btn-danger { background: #3a1522; color: #ff6b8a; border-color: #5a2233; } .btn-danger:hover { background: #4a1a2a; color: #ff6b8a; }
+    .row form { margin: 0; }
+    code { background: #1e1a45; padding: 1px 6px; border-radius: 4px; font-size: 12px; }
+</style>
+</head>
+<body>
+<div class="page">
+    <a href="/settings" class="back">&#8592; Back to Settings</a>
+
+    <% if (msg) { %><div class="flash ok">&#9989; <%= msg %></div><% } %>
+    <% if (err) { %><div class="flash bad">&#9888; <%= err %></div><% } %>
+
+    <h1>Access control</h1>
+    <p class="page-sub">Switch <%= botName %> (or just Modmail) off for specific people by Discord user ID. Staff members are included: being staff doesn&rsquo;t exempt anyone. See the <a href="/terms#access">Terms of Service</a>.</p>
+
+    <div class="card">
+        <div class="pad">
+            <form method="POST" action="/settings/access/set">
+                <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                <div class="field">
+                    <label for="userId">Discord user ID</label>
+                    <input type="text" id="userId" name="userId" inputmode="numeric" maxlength="20" placeholder="e.g. 123456789012345678" required>
+                </div>
+                <label class="chk"><input type="checkbox" name="bot"><span>Disable the entire bot for this person<small>Slash commands, buttons, forms, DMs, @mention AI replies and the suggestion / confession channels are all ignored. Auto-moderation and moderation actions still apply. This also covers Modmail.</small></span></label>
+                <label class="chk"><input type="checkbox" name="modmail"><span>Disable Modmail only<small>Their DMs to the bot are ignored: nothing reaches staff and they get no reply. Everything else keeps working.<% if (!modmailOn) { %> (Modmail is currently switched off for everyone in Modules.)<% } %></small></span></label>
+                <div class="field">
+                    <label for="reason">Reason (staff only, optional)</label>
+                    <input type="text" id="reason" name="reason" maxlength="200" placeholder="e.g. Modmail spam">
+                </div>
+                <p class="small" style="margin-bottom:12px;">Adding an ID that is already listed replaces its settings. You can&rsquo;t block the Bot Owner or yourself, and a person with a staff login can only be changed by someone ranked above them (owner &gt; admin &gt; mod). Dashboard logins aren&rsquo;t affected; manage those in Staff Access.</p>
+                <button class="btn btn-primary" type="submit">Save block</button>
+            </form>
+        </div>
+    </div>
+
+    <h2 style="font-size:15px;color:#f3f1ff;margin:6px 0 10px;">Currently blocked (<%= entries.length %>)</h2>
+    <div class="card">
+        <% if (!entries.length) { %><div class="empty">Nobody is blocked.</div><% } %>
+        <% entries.forEach(e => { %>
+            <div class="row">
+                <div class="row-main">
+                    <div class="row-subj"><code><%= e.id %></code>
+                        <% if (e.bot) { %><span class="pill p-bot">Entire bot</span><% } else { %><span class="pill p-mail">Modmail only</span><% } %>
+                        <% if (e.staffUsername) { %><span class="pill p-staff">Staff: <%= e.staffUsername %> (<%= e.staffRank %>)</span><% } %>
+                    </div>
+                    <div class="row-sub"><%= e.reason || 'No reason given' %><% if (e.by) { %> &middot; by <%= e.by %><% } %><% if (e.at) { %> &middot; <%= new Date(e.at).toLocaleString('en-GB', { timeZone: 'UTC' }) %> UTC<% } %></div>
+                </div>
+                <div class="row-end">
+                    <form method="POST" action="/settings/access/remove" onsubmit="return confirm('Let <%= e.id %> use the bot again?')">
+                        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                        <input type="hidden" name="userId" value="<%= e.id %>">
+                        <button class="btn btn-danger" type="submit">Unblock</button>
+                    </form>
+                </div>
+            </div>
+        <% }) %>
+    </div>
+</div>
+</body>
+</html>
