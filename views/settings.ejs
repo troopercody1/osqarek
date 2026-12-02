@@ -513,6 +513,29 @@
 
     <% if (user && user.rank === 'owner') { %>
     <!-- ══════════════════════════════════════
+         STAFF TRAINING (ownership team: assign Quiz A / Quiz B, view results)
+    ══════════════════════════════════════ -->
+    <div class="section">
+        <div class="section-label">Staff training</div>
+        <div class="card">
+            <a href="/settings/training" class="row clickable" style="text-decoration:none;">
+                <div class="row-icon" style="background:#1e1a45;">
+                    <span style="color:#d6d2f5;">&#127891;</span>
+                </div>
+                <div class="row-body">
+                    <div class="row-title">Quizzes &amp; results</div>
+                    <div class="row-desc">Assign Quiz A (staff commands) or Quiz B (public + staff mix) to a staff login and see their autograded results</div>
+                </div>
+                <div class="row-end">
+                    <span class="chevron" style="transform:rotate(-90deg);">&#8964;</span>
+                </div>
+            </a>
+        </div>
+    </div>
+    <% } %>
+
+    <% if (user && user.rank === 'owner') { %>
+    <!-- ══════════════════════════════════════
          SECURITY (owners only)
     ══════════════════════════════════════ -->
     <div class="section">

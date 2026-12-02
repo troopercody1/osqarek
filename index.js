@@ -181,6 +181,7 @@ const { sendStatusChangeEmail } = mailbox;
 // Help Center threads: member replies, staff replies, statuses (Open / Awaiting your reply / Solved).
 const supportThreads = require('./features/support');
 const access = require('./features/access'); // per-user bot / Modmail blocks (Settings -> Access control)
+const training = require('./features/training'); // staff training quizzes (/train, Settings -> Staff training)
 const helpCenter = require('./features/helpcenter');
 
 // Runs slash-command registration in the background. This is intentionally
@@ -1358,6 +1359,16 @@ access.registerRoutes(app, {
     // currentStaff / isBotOwnerLogin are consts declared further down this file, so wrap them (calling them here directly hits the temporal dead zone)
     currentStaff: (req) => currentStaff(req),
     isBotOwnerLogin: (req) => isBotOwnerLogin(req)
+});
+
+// Staff training: /train (any staff login takes their assigned quiz) and /settings/training (owners assign + view results)
+training.registerRoutes(app, {
+    getDb: () => db,
+    getAdminUsers, isOwnerRank, safeSave,
+    currentStaff: (req) => currentStaff(req), // const declared further down this file, so wrap it
+    notifyStaff: (target, quizKey) => dmStaffMember(target.discordId, {
+        content: `🎓 You have been assigned **Staff Training Quiz ${quizKey}**. Log in to the dashboard and open ${PUBLIC_BASE_URL}/train to take it. It is graded automatically.`
+    })
 });
 
 app.get("/admin/filter/:type", checkAuth, async (req, res) => {
@@ -2590,6 +2601,7 @@ let db = {
     spamOffences: {}, // userId -> { count, lastOffenseAt } for repeat-offender escalation; resets after 30 days of no spam mutes
     tempChannels: {}, // channelId -> { ownerId, guildId, type, pairId, allowed, createdAt }
     tempChannelBlocked: [], // userIds blocked from creating/joining temp channels
+    trainingQuiz: { assignments: {}, results: [] }, // staff quizzes: who is assigned what + graded results (features/training.js)
     accessBlocks: {}, // userId -> { bot, modmail, reason, by, at }; managed in Settings -> Access control (features/access.js)
     tempChannelMessageId: null, // message ID of the standing "Create Temp Channel" embed
 
