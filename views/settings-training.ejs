@@ -90,7 +90,7 @@
     <% if (locals.err && err) { %><div class="flash bad">&#9888; <%= err %></div><% } %>
 
     <h1>Staff training</h1>
-    <p class="page-sub">Assign a quiz to a staff login and see how they did. Staff take it at <code>/train</code>. Quizzes are graded automatically, the pass mark is <%= passPercent %>%, and each assignment allows one attempt (assign it again to allow another).</p>
+    <p class="page-sub">Assign a quiz to a staff login and see how they did. Staff take it at <code>/train</code> and can study with the shared guide at <code>/train/study</code>. Quizzes are graded automatically, the pass mark is <%= passPercent %>%, and each assignment allows one attempt (assign it again to allow another).</p>
 
     <div class="card" style="margin-bottom:6px;"><div class="pad small" style="line-height:1.6;">
         <% quizzes.forEach(function (q) { %><strong><%= q.title %></strong> (<%= q.count %> questions)<br><% }) %>

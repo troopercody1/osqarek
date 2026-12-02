@@ -1,6 +1,7 @@
 // Staff training quizzes (autograded).
 //
 // Staff (any dashboard login):  GET /train                 take the quiz the ownership team assigned to you (or see your result)
+//                               GET /train/study           the study guide shared by both quizzes
 //                               POST /train/submit         submit answers, graded instantly on the server
 // Ownership team (owner rank):  GET /settings/training     assign Quiz A / Quiz B to a staff login, see everyone's results
 //                               POST /settings/training/assign   {staffId, quiz: A | B | none}
@@ -14,6 +15,7 @@
 
 const crypto = require('crypto');
 const { QUIZZES, PASS_PERCENT } = require('./training-quizzes');
+const { SECTIONS, ESCALATION, WEEKLY } = require('./training-guide');
 
 const MAX_RESULTS = 500; // keep the newest this many attempts
 const fmt = (ts) => ts ? new Date(ts).toLocaleString('en-GB', { timeZone: 'UTC' }) + ' UTC' : '';
@@ -119,6 +121,22 @@ function registerRoutes(app, { getDb, getAdminUsers, currentStaff, isOwnerRank, 
         await safeSave();
         console.log(`🎓 [training] ${staff.username} (${staff.rank}) finished Quiz ${assignment.quiz}: ${g.score}/${g.total} (${g.percent}%) ${g.passed ? 'PASS' : 'FAIL'}`);
         return trainBack(res, { msg: `Submitted! You scored ${g.score}/${g.total} (${g.percent}%).` });
+    });
+
+    // ---------- staff: study guide (one guide for both quizzes) ----------
+    // chips[questionId] = 'Quiz A Q3', so each guide item shows which questions it prepares you for.
+    const chips = {};
+    for (const quiz of Object.values(QUIZZES)) quiz.questions.forEach((q, i) => { chips[q.id] = { label: `Quiz ${quiz.key} Q${i + 1}`, quiz: quiz.key }; });
+
+    app.get('/train/study', (req, res) => {
+        const staff = currentStaff(req);
+        if (!staff) return res.redirect('/login');
+        const assignment = store(getDb()).assignments[staff.id] || null;
+        res.render('train-study', {
+            staff, sections: SECTIONS, escalation: ESCALATION, weekly: WEEKLY, chips, passPercent: PASS_PERCENT,
+            quizzes: Object.values(QUIZZES).map(q => ({ key: q.key, title: q.title, count: q.questions.length, blurb: q.blurb })),
+            assigned: assignment && !assignment.completedAt && QUIZZES[assignment.quiz] ? assignment.quiz : null
+        });
     });
 
     // ---------- ownership team: assign + results ----------

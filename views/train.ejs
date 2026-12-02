@@ -90,6 +90,7 @@
     <% if (locals.err && err) { %><div class="flash bad">&#9888; <%= err %></div><% } %>
 
     <h1>Staff training</h1>
+    <p style="margin:0 0 14px;"><a class="btn" href="/train/study">&#128214; Open the study guide</a></p>
 
     <% if (state === 'none') { %>
         <p class="page-sub">Signed in as <strong><%= staff.username %></strong> (<%= staff.rank %>).</p>
