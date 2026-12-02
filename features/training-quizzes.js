@@ -3,7 +3,8 @@
 // index.js and commands/staff/handler.js. If a command changes there, update the matching question here.
 //
 // Question shape: { id, level, q, options: [4 strings], answer: <index of the correct option>, why: <shown after submitting> }
-// Questions are shown in the order listed: easiest first, hardest last. The order of the OPTIONS is shuffled per page load.
+// The list below is written easiest to hardest for the maintainers, but staff always see the questions in a RANDOM order (picked when
+// they press Start) with the options shuffled too, and no difficulty labels are shown to them.
 // Never reuse or renumber an id once staff have results: saved results refer to questions by id.
 
 const PASS_PERCENT = 80;
@@ -11,7 +12,7 @@ const PASS_PERCENT = 80;
 const QUIZ_A = {
     key: 'A',
     title: 'Quiz A: Staff commands',
-    blurb: 'Every question is about staff commands, from the Trial Moderator basics up to Head Admin and Co-Owner tools. The questions get harder as you go.',
+    blurb: 'Every question is about staff commands, from the Trial Moderator basics up to Head Admin and Co-Owner tools.',
     levels: { 1: 'Trial Moderator', 2: 'Moderator', 3: 'Administrator', 4: 'Head Admin / Co-Owner' },
     questions: [
         { id: 'a1', level: 1, q: 'Which command shows a user\'s full case history?', options: ['/warn offences', '/warn view', '/latest-action', '/staffstats view'], answer: 1, why: '`/warn view target` shows the full case history. `/warn offences` is only a quick offence count.' },
@@ -44,7 +45,7 @@ const QUIZ_A = {
 const QUIZ_B = {
     key: 'B',
     title: 'Quiz B: Public and staff commands',
-    blurb: 'A mix of commands everyone can use and staff commands. It starts with the easiest public commands and ends with the hardest staff ones.',
+    blurb: 'A mix of commands everyone can use and staff commands.',
     levels: { 1: 'Public', 2: 'Public / staff', 3: 'Staff' },
     questions: [
         { id: 'b1', level: 1, q: 'What does /ping do?', options: ['Pings every staff member', 'Checks the bot\'s latency', 'Restarts the bot', 'Pings a random member'], answer: 1, why: '`/ping` checks the bot\'s latency. (`/ping-all-staff` is the staff emergency command.)' },

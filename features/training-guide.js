@@ -1,8 +1,8 @@
 // One study guide for BOTH staff quizzes (Quiz A and Quiz B), shown at /train/study.
-// Every item lists the question ids it prepares staff for (`covers`, ids from training-quizzes.js), and the page shows those
-// as "Quiz A Q3" style chips. Every question should be covered by at least one item: if you add a question to
-// training-quizzes.js, add (or extend) a guide item for it here.
-// Facts mirror commands/moderation/train.js (the /mod train course); keep them in step with it.
+// Each item lists the question ids it prepares staff for (`covers`, ids from training-quizzes.js). That is for the
+// maintainers only: the page deliberately does NOT show it, so staff can't tell which fact belongs to which question.
+// Every question should be covered by at least one item: if you add a question to training-quizzes.js, add (or extend)
+// a guide item for it here. Facts mirror commands/moderation/train.js (the /mod train course); keep them in step with it.
 
 const SECTIONS = [
     {

@@ -83,9 +83,6 @@
     code { background: #1e1a45; padding: 1px 6px; border-radius: 4px; font-size: 12px; }
 </style>
 <style>
-    .chips { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 6px; }
-    .chip { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: #211a52; color: #a58bff; white-space: nowrap; }
-    .chip.cb { background: #0f2a3a; color: #6cc7ff; }
     .gi { padding: 16px 18px; border-bottom: 1px solid #2a2560; }
     .gi:last-child { border-bottom: 0; }
     .gi-cmd { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 14px; font-weight: 700; color: #f3f1ff; }
@@ -101,12 +98,11 @@
     <a href="/train" class="back">&#8592; Back to Staff training</a>
 
     <h1>Study guide</h1>
-    <p class="page-sub">One guide for both quizzes. Every fact is tagged with the quiz questions it helps you answer, so you can read a section and then check you can answer those questions. Pass mark is <%= passPercent %>%.</p>
+    <p class="page-sub">One guide for both quizzes. Read every section: any of these facts can come up. Pass mark is <%= passPercent %>%. Read it BEFORE you start, because leaving the quiz tab during a quiz invalidates it.</p>
 
     <div class="card" style="margin-bottom:14px;"><div class="pad small" style="line-height:1.7;">
         <% quizzes.forEach(function (q) { %><strong><%= q.title %></strong> (<%= q.count %> questions). <%= q.blurb %><br><% }) %>
         <% if (assigned) { %><br><span class="pill p-warn">Quiz <%= assigned %> is assigned to you</span> <a href="/train">Go to your quiz</a><% } %>
-        <br><strong>Tip:</strong> the <span class="chip">Quiz A</span> and <span class="chip cb">Quiz B</span> tags show which quiz a question belongs to. Many facts show up in both.
     </div></div>
 
     <div class="toc">
@@ -123,9 +119,6 @@
                     <div class="gi-cmd"><%= it.cmd %></div>
                     <div class="gi-what"><%= it.what %></div>
                     <div class="gi-rem">&#128161; <%= it.remember %></div>
-                    <div class="chips">
-                        <% it.covers.forEach(function (id) { const c = chips[id]; if (c) { %><span class="chip<%= c.quiz === 'B' ? ' cb' : '' %>"><%= c.label %></span><% } }) %>
-                    </div>
                 </div>
             <% }) %>
         </div>

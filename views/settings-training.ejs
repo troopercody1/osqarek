@@ -90,7 +90,7 @@
     <% if (locals.err && err) { %><div class="flash bad">&#9888; <%= err %></div><% } %>
 
     <h1>Staff training</h1>
-    <p class="page-sub">Assign a quiz to a staff login and see how they did. Staff take it at <code>/train</code> and can study with the shared guide at <code>/train/study</code>. Quizzes are graded automatically, the pass mark is <%= passPercent %>%, and each assignment allows one attempt (assign it again to allow another).</p>
+    <p class="page-sub">Assign a quiz to a staff login and see how they did. Staff take it at <code>/train</code> and can study with the shared guide at <code>/train/study</code>. Quizzes are graded automatically, the pass mark is <%= passPercent %>%, and each assignment allows one attempt (assign it again to allow another). Questions are shown in a random order, and leaving the quiz tab or window invalidates the attempt.</p>
 
     <div class="card" style="margin-bottom:6px;"><div class="pad small" style="line-height:1.6;">
         <% quizzes.forEach(function (q) { %><strong><%= q.title %></strong> (<%= q.count %> questions)<br><% }) %>
@@ -106,10 +106,12 @@
             <td>
                 <% if (!r.assigned) { %><span class="pill p-info">Nothing assigned</span>
                 <% } else if (r.assigned.done) { %><span class="pill p-ok">Quiz <%= r.assigned.quiz %> done</span>
+                <% } else if (r.assigned.started) { %><span class="pill p-info">Quiz <%= r.assigned.quiz %> in progress</span>
                 <% } else { %><span class="pill p-warn">Quiz <%= r.assigned.quiz %> waiting</span><% } %>
             </td>
             <td>
-                <% if (r.last) { %>Quiz <%= r.last.quiz %>: <%= r.last.score %>/<%= r.last.total %> (<%= r.last.percent %>%)
+                <% if (r.last && r.last.invalidated) { %>Quiz <%= r.last.quiz %>: <span class="pill p-bad">Invalidated</span>
+                <% } else if (r.last) { %>Quiz <%= r.last.quiz %>: <%= r.last.score %>/<%= r.last.total %> (<%= r.last.percent %>%)
                     <% if (r.last.passed) { %><span class="pill p-ok">Passed</span><% } else { %><span class="pill p-bad">Not passed</span><% } %>
                 <% } else { %><span class="small">No attempts</span><% } %>
             </td>
@@ -138,8 +140,8 @@
             <tr>
                 <td><strong><%= x.username %></strong> <span class="small">(<%= x.rank %>)</span></td>
                 <td>Quiz <%= x.quiz %></td>
-                <td><%= x.score %>/<%= x.total %> (<%= x.percent %>%)</td>
-                <td><% if (x.passed) { %><span class="pill p-ok">Passed</span><% } else { %><span class="pill p-bad">Not passed</span><% } %></td>
+                <td><% if (x.invalidated) { %>&ndash;<% } else { %><%= x.score %>/<%= x.total %> (<%= x.percent %>%)<% } %></td>
+                <td><% if (x.invalidated) { %><span class="pill p-bad" title="<%= x.invalidReason %>">Invalidated</span><% } else if (x.passed) { %><span class="pill p-ok">Passed</span><% } else { %><span class="pill p-bad">Not passed</span><% } %></td>
                 <td>#<%= x.attempt %></td>
                 <td><%= fmt(x.submittedAt) %></td>
                 <td><a class="btn" href="/settings/training/result/<%= x.id %>">View</a></td>

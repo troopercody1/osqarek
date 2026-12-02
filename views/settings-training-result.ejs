@@ -90,6 +90,12 @@
     <h1><%= result.username %> &middot; Quiz <%= result.quiz %></h1>
     <p class="page-sub"><%= quiz ? quiz.title : 'Quiz ' + result.quiz %> &middot; attempt #<%= result.attempt %> &middot; submitted <%= fmt(result.submittedAt) %></p>
 
+    <% if (result.invalidated) { %>
+    <div class="card"><div class="pad">
+        <p style="margin:0 0 6px;"><span class="pill p-bad">Invalidated</span> <strong>&nbsp;This attempt was cancelled</strong></p>
+        <p class="small" style="margin:0;">Reason: <%= result.invalidReason %>. No score was recorded. Assign the quiz again from Staff training to allow another attempt.</p>
+    </div></div>
+    <% } else { %>
     <div class="card" style="margin-bottom:16px;"><div class="pad">
         <div class="score"><%= result.score %>/<%= result.total %> <span style="font-size:20px;color:#8f8abf;">(<%= result.percent %>%)</span></div>
         <p style="margin:6px 0 0;"><% if (result.passed) { %><span class="pill p-ok">Passed</span><% } else { %><span class="pill p-bad">Not passed</span><% } %>
@@ -109,6 +115,7 @@
             </div>
         <% }) %>
     </div>
+    <% } %>
 </div>
 </body>
 </html>

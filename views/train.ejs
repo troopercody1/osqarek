@@ -90,7 +90,7 @@
     <% if (locals.err && err) { %><div class="flash bad">&#9888; <%= err %></div><% } %>
 
     <h1>Staff training</h1>
-    <p style="margin:0 0 14px;"><a class="btn" href="/train/study">&#128214; Open the study guide</a></p>
+    <% if (state !== 'open') { %><p style="margin:0 0 14px;"><a class="btn" href="/train/study">&#128214; Open the study guide</a></p><% } %>
 
     <% if (state === 'none') { %>
         <p class="page-sub">Signed in as <strong><%= staff.username %></strong> (<%= staff.rank %>).</p>
@@ -99,14 +99,29 @@
             <p class="small" style="margin:0;">The ownership team assigns Quiz A or Quiz B from Settings. When they do, it shows up on this page (and you&rsquo;ll get a DM if your login has a Discord ID).</p>
         </div></div>
 
+    <% } else if (state === 'ready') { %>
+        <p class="page-sub"><%= quiz.title %> &middot; <%= quiz.questions.length %> questions &middot; pass mark <%= passPercent %>% &middot; one attempt, graded automatically.</p>
+        <div class="card"><div class="pad">
+            <p style="margin:0 0 10px;"><strong>Read this before you start.</strong></p>
+            <ul style="margin:0 0 14px 18px; line-height:1.7; font-size:14px;">
+                <li>The questions come in a <strong>random order</strong>.</li>
+                <li><strong>If you leave this tab, switch windows, minimise the browser, reload or close the page, your quiz is invalidated.</strong> You get no score and the ownership team has to assign it to you again.</li>
+                <li>You get <strong>one attempt</strong> per assignment and you can&rsquo;t pause or come back to it.</li>
+                <li>Have the <a href="/train/study" target="_blank" rel="noopener">study guide</a> read first. Opening it during the quiz counts as leaving.</li>
+            </ul>
+            <form method="POST" action="/train/start">
+                <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                <button class="btn btn-primary" type="submit">I&rsquo;m ready, start the quiz</button>
+            </form>
+        </div></div>
+
     <% } else if (state === 'open') { %>
-        <p class="page-sub"><%= quiz.title %> &middot; <%= questions.length %> questions &middot; pass mark <%= passPercent %>% &middot; one attempt, graded automatically.</p>
-        <p class="small" style="margin-bottom:14px;"><%= quiz.blurb %> Answer every question, then submit. You can&rsquo;t change your answers after submitting.</p>
-        <form method="POST" action="/train/submit" onsubmit="return confirm('Submit your answers? You only get one attempt for this assignment.')">
+        <p class="page-sub"><%= quiz.title %> &middot; <%= questions.length %> questions &middot; pass mark <%= passPercent %>%</p>
+        <div class="flash bad" role="alert">&#9888; Don&rsquo;t leave this tab or window. Doing so invalidates your quiz.</div>
+        <form id="quizForm" method="POST" action="/train/submit">
             <input type="hidden" name="_csrf" value="<%= csrfToken %>">
-            <% let lastLevel = null; %>
+            <input type="hidden" name="token" value="<%= token %>">
             <% questions.forEach(function (q) { %>
-                <% if (q.level !== lastLevel) { lastLevel = q.level; %><div class="lvl"><%= q.level %></div><% } %>
                 <div class="card" style="margin-bottom:10px;"><div class="q">
                     <div class="q-text"><%= q.n %>. <%= q.q %></div>
                     <% q.options.forEach(function (o) { %>
@@ -116,10 +131,46 @@
             <% }) %>
             <button class="btn btn-primary" type="submit" style="margin-top:6px;">Submit answers</button>
         </form>
+        <div id="invalidOverlay" style="display:none; position:fixed; inset:0; z-index:99; background:rgba(15,13,39,.96); align-items:center; justify-content:center; padding:24px; text-align:center;">
+            <div style="max-width:420px;">
+                <div style="font-size:42px;">&#128683;</div>
+                <h2 style="color:#ff6b8a; font-size:20px; margin:8px 0;">Quiz invalidated</h2>
+                <p style="color:#d6d2f5; font-size:14px; line-height:1.6; margin-bottom:16px;">You left the quiz, so this attempt has been cancelled and you receive no score. Ask the ownership team to assign it to you again.</p>
+                <a class="btn btn-primary" href="/train">Continue</a>
+            </div>
+        </div>
+        <script>
+            (function () {
+                var CSRF = <%- JSON.stringify(csrfToken) %>;
+                var TOKEN = <%- JSON.stringify(token) %>;
+                var done = false, submitting = false;
+                var form = document.getElementById('quizForm');
+                function leave(reason) {
+                    if (done || submitting) return;
+                    done = true;
+                    try {
+                        fetch('/train/leave', { method: 'POST', keepalive: true, credentials: 'same-origin',
+                            headers: { 'Content-Type': 'application/json', 'x-csrf-token': CSRF },
+                            body: JSON.stringify({ token: TOKEN, reason: reason }) });
+                    } catch (e) { }
+                    var o = document.getElementById('invalidOverlay'); if (o) o.style.display = 'flex';
+                    var els = form.querySelectorAll('input,button'); for (var i = 0; i < els.length; i++) els[i].disabled = true;
+                }
+                document.addEventListener('visibilitychange', function () { if (document.hidden) leave('Switched to another tab or minimised the window'); });
+                window.addEventListener('blur', function () { leave('Clicked away from the quiz window'); });
+                window.addEventListener('pagehide', function () { leave('Closed or left the quiz page'); });
+                form.addEventListener('submit', function () { submitting = true; });
+            })();
+        </script>
 
     <% } else { %>
         <p class="page-sub"><%= quiz.title %></p>
-        <% if (result) { %>
+        <% if (result && result.invalidated) { %>
+        <div class="card"><div class="pad">
+            <p style="margin:0 0 6px;"><span class="pill p-bad">Invalidated</span> <strong>&nbsp;Your quiz was cancelled.</strong></p>
+            <p class="small" style="margin:0;">Reason: <%= result.invalidReason %>. There is no score for this attempt. Ask the ownership team to assign the quiz to you again.</p>
+        </div></div>
+        <% } else if (result) { %>
         <div class="card"><div class="pad">
             <div class="score"><%= result.score %>/<%= result.total %> <span style="font-size:20px;color:#8f8abf;">(<%= result.percent %>%)</span></div>
             <p style="margin:6px 0 0;"><% if (result.passed) { %><span class="pill p-ok">Passed</span><% } else { %><span class="pill p-bad">Not passed</span><% } %>
@@ -151,8 +202,11 @@
         <div class="card"><div class="tbl-wrap"><table class="t">
             <tr><th>Quiz</th><th>Score</th><th>Result</th><th>Date</th></tr>
             <% history.forEach(function (h) { %>
-                <tr><td>Quiz <%= h.quiz %></td><td><%= h.score %>/<%= h.total %> (<%= h.percent %>%)</td>
-                    <td><% if (h.passed) { %><span class="pill p-ok">Passed</span><% } else { %><span class="pill p-bad">Not passed</span><% } %></td><td><%= fmt(h.submittedAt) %></td></tr>
+                <tr><td>Quiz <%= h.quiz %></td>
+                    <% if (h.invalidated) { %><td>&ndash;</td><td><span class="pill p-bad">Invalidated</span></td>
+                    <% } else { %><td><%= h.score %>/<%= h.total %> (<%= h.percent %>%)</td>
+                    <td><% if (h.passed) { %><span class="pill p-ok">Passed</span><% } else { %><span class="pill p-bad">Not passed</span><% } %></td><% } %>
+                    <td><%= fmt(h.submittedAt) %></td></tr>
             <% }) %>
         </table></div></div>
     <% } %>
