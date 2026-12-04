@@ -97,6 +97,28 @@ function registerRoutes(app, { getDb, getAdminUsers, currentStaff, isOwnerRank, 
     const setBack = (res, { err = null, msg = null } = {}) =>
         res.redirect('/settings/training?' + (err ? 'err=' + encodeURIComponent(err) : 'msg=' + encodeURIComponent(msg || 'Done')));
 
+    // The staff account behind this session: a staff username/password login, or a Discord sign-in whose Discord
+    // user ID is the one linked to a staff account. Looked up fresh on every request, so a revoked login stops working at once.
+    const staffOf = (req) => {
+        const direct = currentStaff(req);
+        if (direct) return direct;
+        const u = req.session?.user;
+        if (!req.session?.isHeadAdmin || !u || u.id === 'admin' || !u.id) return null;
+        return getAdminUsers().find(a => a.discordId && String(a.discordId) === String(u.id)) || null;
+    };
+
+    // No staff login on this session. Remember where they were going so the login sends them back here, instead of
+    // dropping them on /config. A Discord sign-in works too when that Discord account is linked to a staff login; if it
+    // isn't, send it to the username/password form (not /login, which would bounce an already-signed-in session to /config).
+    const deny = (req, res) => {
+        const target = req.method === 'GET' ? req.path : '/train';
+        if (req.session) req.session.returnTo = target;
+        if (req.session?.isHeadAdmin) {
+            return res.redirect('/auth/admin?error=' + encodeURIComponent('Your Discord account isn’t linked to a staff login, so sign in with your staff username and password to take the training.'));
+        }
+        res.redirect('/login');
+    };
+
     // ---------- staff: take the quiz ----------
     const historyFor = (t, staffId) => t.results.filter(r => r.staffId === staffId).sort((a, b) => b.submittedAt - a.submittedAt);
     const baseFor = (req, staff, t) => ({
@@ -127,8 +149,8 @@ function registerRoutes(app, { getDb, getAdminUsers, currentStaff, isOwnerRank, 
     }
 
     app.get('/train', async (req, res) => {
-        const staff = currentStaff(req);
-        if (!staff) return res.redirect('/login');
+        const staff = staffOf(req);
+        if (!staff) return deny(req, res);
         const t = store(getDb());
         const assignment = t.assignments[staff.id] || null;
         const base = baseFor(req, staff, t);
@@ -148,8 +170,8 @@ function registerRoutes(app, { getDb, getAdminUsers, currentStaff, isOwnerRank, 
     });
 
     app.post('/train/start', async (req, res) => {
-        const staff = currentStaff(req);
-        if (!staff) return res.redirect('/login');
+        const staff = staffOf(req);
+        if (!staff) return deny(req, res);
         const t = store(getDb());
         const assignment = t.assignments[staff.id];
         if (!assignment || assignment.completedAt || !QUIZZES[assignment.quiz]) return trainBack(res, { err: 'There is no quiz waiting for you to start.' });
@@ -169,7 +191,7 @@ function registerRoutes(app, { getDb, getAdminUsers, currentStaff, isOwnerRank, 
 
     // Sent by the page (fetch with keepalive) the moment the person leaves the tab / window / page.
     app.post('/train/leave', async (req, res) => {
-        const staff = currentStaff(req);
+        const staff = staffOf(req);
         if (!staff) return res.status(401).end();
         const t = store(getDb());
         const assignment = t.assignments[staff.id];
@@ -180,8 +202,8 @@ function registerRoutes(app, { getDb, getAdminUsers, currentStaff, isOwnerRank, 
     });
 
     app.post('/train/submit', async (req, res) => {
-        const staff = currentStaff(req);
-        if (!staff) return res.redirect('/login');
+        const staff = staffOf(req);
+        if (!staff) return deny(req, res);
         const t = store(getDb());
         const assignment = t.assignments[staff.id];
         if (!assignment || assignment.completedAt || !assignment.session || !QUIZZES[assignment.quiz]) return trainBack(res, { err: 'There is no open quiz for you to submit.' });
@@ -214,8 +236,8 @@ function registerRoutes(app, { getDb, getAdminUsers, currentStaff, isOwnerRank, 
     // ---------- staff: study guide (one guide for both quizzes) ----------
     // Deliberately does NOT say which quiz question a fact belongs to.
     app.get('/train/study', (req, res) => {
-        const staff = currentStaff(req);
-        if (!staff) return res.redirect('/login');
+        const staff = staffOf(req);
+        if (!staff) return deny(req, res);
         const assignment = store(getDb()).assignments[staff.id] || null;
         res.render('train-study', {
             staff, sections: SECTIONS, escalation: ESCALATION, weekly: WEEKLY, passPercent: PASS_PERCENT,

@@ -613,8 +613,40 @@ const originalError = console.error;
 console.log = (...args) => { global.botLogs.push({ time: new Date().toLocaleTimeString('en-GB'), text: args.join(' ') }); if (global.botLogs.length > 100) global.botLogs.shift(); originalLog(...args); };
 console.error = (...args) => { global.botErrors.push({ time: new Date().toLocaleTimeString('en-GB'), text: args.join(' ') }); if (global.botErrors.length > 50) global.botErrors.shift(); originalError(...args); };
 
+// --- RETURN TO WHERE YOU WERE GOING AFTER LOGIN ---
+// Pages that need a login remember the page in the session (req.session.returnTo); every login path
+// (Discord, staff username/password, forced first-login password change) then sends the person back there
+// instead of always landing on /config or /settings. Only plain local paths are ever accepted.
+function cleanReturnPath(raw) {
+    const t = String(raw || '').split('?')[0].split('#')[0];
+    if (!/^\/[A-Za-z0-9\-_\/]*$/.test(t) || t.startsWith('//') || t.length > 120) return null;
+    if (t === '/login' || t === '/logout' || t === '/auth' || t.startsWith('/auth/')) return null;
+    return t;
+}
+function rememberReturn(req, raw) {
+    const t = cleanReturnPath(raw);
+    if (t && req.session) req.session.returnTo = t;
+    return t;
+}
+// Where to send the person now that they are logged in. Consumes the remembered page, but only uses it
+// if this login is actually allowed there (/train is for staff username logins only, /settings for admin ranks).
+function afterLoginPath(req) {
+    const t = cleanReturnPath(req.session?.returnTo);
+    if (req.session) delete req.session.returnTo;
+    const fallback = isAdminRank(req.session?.user) ? '/settings' : '/config';
+    if (!t) return fallback;
+    if ((t === '/train' || t.startsWith('/train/')) && !req.session?.staffId) {
+        const uid = req.session?.user?.id; // a Discord sign-in linked to a staff login can take the training too
+        const linked = uid && uid !== 'admin' && getAdminUsers().some(a => a.discordId && String(a.discordId) === String(uid));
+        if (!linked) return fallback;
+    }
+    if ((t === '/settings' || t.startsWith('/settings/')) && !isAdminRank(req.session?.user)) return fallback;
+    return t;
+}
+
 function checkAuth(req, res, next) {
     if (req.session?.user && req.session.isHeadAdmin) return next();
+    if (req.method === 'GET') rememberReturn(req, req.path);
     res.redirect('/login');
 }
 
@@ -746,7 +778,8 @@ app.get('/support/my-requests', (req, res) => {
 
 // --- ROUTES ---
 app.get('/login', (req, res) => {
-    if (req.session?.user && req.session.isHeadAdmin) return res.redirect(isAdminRank(req.session.user) ? '/settings' : '/config');
+    if (req.query.next) rememberReturn(req, req.query.next);
+    if (req.session?.user && req.session.isHeadAdmin) return res.redirect(afterLoginPath(req));
     res.render('login', { error: req.query.error || null, stats: { botName: client?.user?.username || "OsQarek’s Universe" } });
 });
 
@@ -775,6 +808,7 @@ app.post('/logout', (req, res) => {
 });
 
 app.get('/auth/discord', (req, res) => {
+    if (req.query.next) rememberReturn(req, req.query.next);
     req.session.oauthState = crypto.randomBytes(16).toString('hex');
     const params = new URLSearchParams({ client_id: process.env.CLIENT_ID, redirect_uri: process.env.DASHBOARD_CALLBACK_URL, response_type: 'code', scope: 'identify guilds.members.read', state: req.session.oauthState });
     res.redirect(`https://discord.com/api/oauth2/authorize?${params.toString()}`);
@@ -792,7 +826,7 @@ app.get('/auth/callback', async (req, res) => {
         if (!member.roles.some(r => ALLOWED_ROLES.includes(r))) return res.redirect('/login?error=Unauthorized');
         req.session.user = user;
         req.session.isHeadAdmin = true;
-        res.redirect('/config');
+        res.redirect(afterLoginPath(req));
     } catch (err) {
         const status = err.response?.status;
         console.error('❌ [oauth callback] Discord auth failed:', err.response?.data || err.message);
@@ -803,7 +837,10 @@ app.get('/auth/callback', async (req, res) => {
     }
 });
 
-app.get('/auth/admin', (req, res) => res.render('admin', { error: req.query.error || null, msg: req.query.msg || null }));
+app.get('/auth/admin', (req, res) => {
+    if (req.query.next) rememberReturn(req, req.query.next);
+    res.render('admin', { error: req.query.error || null, msg: req.query.msg || null });
+});
 
 // --- PUBLIC CO-OWNER APPLICATION ---
 // Simple public form where members can apply to be the server's next
@@ -1269,7 +1306,7 @@ app.post('/auth/verify-admin', async (req, res) => {
         if (req.session.mustChangePassword) {
             return res.redirect('/auth/change-password');
         }
-        res.redirect(isAdminRank(req.session.user) ? '/settings' : '/config');
+        res.redirect(afterLoginPath(req));
     } else {
         // Counts the failure; the 3rd one locks the account and DMs its owner.
         const failMessage = await security.onLoginFailure(req, submittedUsername, account);
@@ -1317,7 +1354,7 @@ app.post('/auth/change-password', async (req, res) => {
     }
 
     req.session.mustChangePassword = false;
-    res.redirect(isAdminRank(req.session.user) ? '/settings?msg=Password+updated' : '/config?msg=Password+updated');
+    res.redirect(afterLoginPath(req) + '?msg=Password+updated');
 });
 
 app.get('/settings', (req, res) => {
