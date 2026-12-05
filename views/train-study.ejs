@@ -88,6 +88,8 @@
     .gi-cmd { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 14px; font-weight: 700; color: #f3f1ff; }
     .gi-what { margin-top: 6px; line-height: 1.5; color: #d6d2f5; font-size: 14px; }
     .gi-rem { margin-top: 6px; font-size: 13px; color: #ffc857; }
+    .gi-rank { display: inline-block; margin-left: 8px; font-family: 'Figtree', 'Segoe UI', system-ui, sans-serif; font-size: 11px; font-weight: 600; padding: 2px 9px; border-radius: 99px; background: #211a52; color: #a58bff; vertical-align: middle; }
+    .search { margin: 0 0 14px; }
     .toc { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 6px; }
     .toc a { font-size: 13px; padding: 6px 12px; border-radius: 999px; background: #1e1a45; color: #d6d2f5; text-decoration: none; }
     .toc a:hover { background: #2a2560; }
@@ -98,12 +100,15 @@
     <a href="/train" class="back">&#8592; Back to Staff training</a>
 
     <h1>Study guide</h1>
-    <p class="page-sub">One guide for both quizzes. Read every section: any of these facts can come up. Pass mark is <%= passPercent %>%. Read it BEFORE you start, because leaving the quiz tab during a quiz invalidates it.</p>
+    <p class="page-sub">One guide for every quiz, covering every command the bot has. Read every section: any of these facts can come up. Pass mark is <%= passPercent %>%. Read it BEFORE you start, because leaving the quiz tab during a quiz invalidates it.</p>
 
     <div class="card" style="margin-bottom:14px;"><div class="pad small" style="line-height:1.7;">
         <% quizzes.forEach(function (q) { %><strong><%= q.title %></strong> (<%= q.count %> questions). <%= q.blurb %><br><% }) %>
         <% if (assigned) { %><br><span class="pill p-warn">Quiz <%= assigned %> is assigned to you</span> <a href="/train">Go to your quiz</a><% } %>
     </div></div>
+
+    <div class="search"><input type="text" id="gsearch" placeholder="Search every command, for example: ban, giveaway, loa..." aria-label="Search the study guide" autocomplete="off"></div>
+    <p class="small" id="gnone" style="display:none;margin:0 0 10px;">No command matches that.</p>
 
     <div class="toc">
         <% sections.forEach(function (s) { %><a href="#<%= s.key %>"><%= s.title %></a><% }) %>
@@ -116,7 +121,7 @@
         <div class="card">
             <% s.items.forEach(function (it) { %>
                 <div class="gi">
-                    <div class="gi-cmd"><%= it.cmd %></div>
+                    <div class="gi-cmd"><%= it.cmd %><% if (it.rank) { %><span class="gi-rank"><%= it.rank %></span><% } %></div>
                     <div class="gi-what"><%= it.what %></div>
                     <div class="gi-rem">&#128161; <%= it.remember %></div>
                 </div>
@@ -134,5 +139,27 @@
         <% weekly.forEach(function (r) { %><tr><td><%= r[0] %></td><td><%= r[1] %></td></tr><% }) %>
     </table></div></div>
 </div>
+<script>
+(function () {
+    var box = document.getElementById('gsearch'), none = document.getElementById('gnone');
+    if (!box) return;
+    box.addEventListener('input', function () {
+        var q = box.value.trim().toLowerCase(), shown = 0;
+        document.querySelectorAll('.gi').forEach(function (el) {
+            var hit = !q || el.textContent.toLowerCase().indexOf(q) !== -1;
+            el.style.display = hit ? '' : 'none';
+            if (hit) shown++;
+        });
+        document.querySelectorAll('.lvl[id]').forEach(function (h) {
+            var intro = h.nextElementSibling, card = intro && intro.nextElementSibling;
+            if (!card || !card.classList.contains('card')) return;
+            var any = Array.prototype.some.call(card.querySelectorAll('.gi'), function (el) { return el.style.display !== 'none'; });
+            var d = (any || !q) ? '' : 'none';
+            h.style.display = d; intro.style.display = d; card.style.display = d;
+        });
+        none.style.display = q && !shown ? '' : 'none';
+    });
+})();
+</script>
 </body>
 </html>

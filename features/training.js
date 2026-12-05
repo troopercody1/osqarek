@@ -6,12 +6,17 @@
 //                               POST /train/leave          sent by the page when you leave the tab/window: invalidates the attempt
 //                               GET /train/study           the study guide shared by both quizzes
 // Ownership team (owner rank):  GET /settings/training     assign Quiz A / Quiz B to a staff login, see everyone's results
-//                               POST /settings/training/assign   {staffId, quiz: A | B | none}
+//                               POST /settings/training/assign   {staffId, quiz: <quiz key> | none}
 //                               GET /settings/training/result/:id   per-question breakdown of one attempt
+//                               POST /settings/training/quiz/create        make a new quiz (Quiz C, D, ...) from pasted text
+//                               POST /settings/training/quiz/:key/delete   delete a quiz the owners made (A and B are built in)
+//                               POST /settings/training/result/:id/delete  delete one response
+//                               POST /settings/training/results/delete-all delete every response (type DELETE to confirm)
 //
 // Storage (db.trainingQuiz):
 //   assignments: { [staffLoginId]: { quiz, assignedBy, assignedAt, completedAt, resultId, session } }
 //                session = null until Start is pressed, then { token, startedAt, order: [questionIds in the random order shown] }
+//   customQuizzes: { [key]: { key, title, blurb, levels, questions, createdBy, createdAt } }  quizzes the owners made (keys C..Z)
 //   results:     [ { id, staffId, username, rank, quiz, score, total, percent, passed, answers: {qid: optionIndex}, order,
 //                    invalidated, invalidReason, submittedAt, attempt } ]
 // One attempt per assignment: after submitting (or being invalidated) the assignment is marked completed. The ownership
@@ -24,7 +29,7 @@
 // a deterrent, not proof: it can't see a second device or a second monitor.
 
 const crypto = require('crypto');
-const { QUIZZES, PASS_PERCENT } = require('./training-quizzes');
+const { QUIZZES: BUILT_IN, PASS_PERCENT } = require('./training-quizzes');
 const { SECTIONS, ESCALATION, WEEKLY } = require('./training-guide');
 
 const MAX_RESULTS = 500; // keep the newest this many attempts
@@ -33,14 +38,62 @@ const fmt = (ts) => ts ? new Date(ts).toLocaleString('en-GB', { timeZone: 'UTC' 
 function store(db) {
     if (!db.trainingQuiz || typeof db.trainingQuiz !== 'object') db.trainingQuiz = {};
     if (!db.trainingQuiz.assignments || typeof db.trainingQuiz.assignments !== 'object' || Array.isArray(db.trainingQuiz.assignments)) db.trainingQuiz.assignments = {};
+    if (!db.trainingQuiz.customQuizzes || typeof db.trainingQuiz.customQuizzes !== 'object' || Array.isArray(db.trainingQuiz.customQuizzes)) db.trainingQuiz.customQuizzes = {};
     if (!Array.isArray(db.trainingQuiz.results)) db.trainingQuiz.results = [];
     return db.trainingQuiz;
 }
 
+// Every quiz that exists right now: the built-in A and B plus whatever the owners created. Built-in keys always win.
+function allQuizzes(db) {
+    return { ...store(db).customQuizzes, ...BUILT_IN };
+}
+
+// ---------- owner-made quizzes ----------
+// The owner pastes questions as plain text. Questions are separated by a blank line:
+//     Q: What does /ping do?
+//     * Checks the bot's latency        <- a line starting with "* " is the CORRECT option (exactly one)
+//     - Pings every staff member         <- a line starting with "- " is a wrong option (1 to 5 of them)
+//     Why: Shown after submitting (optional)
+const LIMITS = { title: 60, blurb: 300, questions: 100, question: 300, option: 200, why: 500, maxOptions: 6 };
+const CUSTOM_KEYS = 'CDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
+
+function parseQuestions(text, key) {
+    const blocks = String(text || '').replace(/\r\n/g, '\n').split(/\n\s*\n/).map(b => b.trim()).filter(Boolean);
+    const errors = [];
+    const questions = [];
+    blocks.forEach((block, bi) => {
+        const n = bi + 1;
+        let q = '', why = '';
+        const options = [];
+        let answer = -1, correctCount = 0;
+        for (const raw of block.split('\n')) {
+            const line = raw.trim();
+            if (!line) continue;
+            if (/^q:\s*/i.test(line)) q = line.replace(/^q:\s*/i, '').trim();
+            else if (/^why:\s*/i.test(line)) why = line.replace(/^why:\s*/i, '').trim();
+            else if (/^\*\s+/.test(line)) { options.push(line.replace(/^\*\s+/, '').trim()); answer = options.length - 1; correctCount++; }
+            else if (/^-\s+/.test(line)) options.push(line.replace(/^-\s+/, '').trim());
+            else if (!options.length && q) q += ' ' + line; // a long question wrapped onto a second line
+            else errors.push(`Question ${n}: I don't understand the line "${line.slice(0, 40)}". Start it with Q:, "* ", "- " or Why:.`);
+        }
+        if (q.length < 5) errors.push(`Question ${n}: it needs a "Q:" line of at least 5 characters.`);
+        if (q.length > LIMITS.question) errors.push(`Question ${n}: the question is longer than ${LIMITS.question} characters.`);
+        if (options.length < 2 || options.length > LIMITS.maxOptions) errors.push(`Question ${n}: it needs between 2 and ${LIMITS.maxOptions} options.`);
+        if (correctCount !== 1) errors.push(`Question ${n}: mark exactly ONE option as correct by starting it with "* " (you marked ${correctCount}).`);
+        if (options.some(o => !o || o.length > LIMITS.option)) errors.push(`Question ${n}: every option needs text (max ${LIMITS.option} characters).`);
+        if (new Set(options.map(o => o.toLowerCase())).size !== options.length) errors.push(`Question ${n}: two options are the same.`);
+        if (why.length > LIMITS.why) errors.push(`Question ${n}: the Why: line is longer than ${LIMITS.why} characters.`);
+        questions.push({ id: `${key.toLowerCase()}${n}`, level: 1, q, options, answer, why });
+    });
+    if (!questions.length) errors.push('Add at least one question.');
+    if (questions.length > LIMITS.questions) errors.push(`A quiz can have at most ${LIMITS.questions} questions.`);
+    return { questions, errors: errors.slice(0, 8) };
+}
+
 // Grades `answers` ({ questionId: optionIndex }) against quiz `key`. A missing or invalid answer counts as wrong.
 // Returns null only for an unknown quiz.
-function grade(key, answers) {
-    const quiz = QUIZZES[key];
+function grade(key, answers, quizzes = BUILT_IN) {
+    const quiz = quizzes[key];
     if (!quiz) return null;
     let score = 0;
     const saved = {};
@@ -58,8 +111,8 @@ function grade(key, answers) {
 
 // The question list for a result, in the order the person saw them, with what was chosen and what was right
 // (shown to them after submitting, and to the ownership team). Empty for an invalidated attempt.
-function review(result) {
-    const quiz = QUIZZES[result.quiz];
+function review(result, quizzes = BUILT_IN) {
+    const quiz = quizzes[result.quiz];
     if (!quiz || result.invalidated) return [];
     const byId = new Map(quiz.questions.map(q => [q.id, q]));
     const order = Array.isArray(result.order) && result.order.length ? result.order.filter(id => byId.has(id)) : quiz.questions.map(q => q.id);
@@ -67,10 +120,10 @@ function review(result) {
         const q = byId.get(id);
         const chosen = result.answers ? result.answers[id] : undefined;
         return {
-            n: i + 1, level: quiz.levels[q.level] || '', q: q.q,
+            n: i + 1, level: (quiz.levels || {})[q.level] || '', q: q.q,
             chosenText: Number.isInteger(chosen) ? q.options[chosen] : '(no answer)',
             correctText: q.options[q.answer],
-            right: chosen === q.answer, why: q.why
+            right: chosen === q.answer, why: q.why || ''
         };
     });
 }
@@ -130,6 +183,7 @@ function registerRoutes(app, { getDb, getAdminUsers, currentStaff, isOwnerRank, 
     async function invalidate(staff, assignment, reason) {
         const db = getDb();
         const t = store(db);
+        const QUIZZES = allQuizzes(db);
         if (!assignment || assignment.completedAt || !assignment.session || !QUIZZES[assignment.quiz]) return null;
         const quiz = QUIZZES[assignment.quiz];
         const result = {
@@ -152,6 +206,7 @@ function registerRoutes(app, { getDb, getAdminUsers, currentStaff, isOwnerRank, 
         const staff = staffOf(req);
         if (!staff) return deny(req, res);
         const t = store(getDb());
+        const QUIZZES = allQuizzes(getDb());
         const assignment = t.assignments[staff.id] || null;
         const base = baseFor(req, staff, t);
         const empty = { quiz: null, questions: [], result: null, reviewRows: [], token: '' };
@@ -164,7 +219,7 @@ function registerRoutes(app, { getDb, getAdminUsers, currentStaff, isOwnerRank, 
 
         if (assignment.completedAt) {
             const result = t.results.find(r => r.id === assignment.resultId) || historyFor(t, staff.id)[0] || null;
-            return res.render('train', { ...base, ...empty, quiz, state: 'done', result, reviewRows: result ? review(result) : [], history: historyFor(t, staff.id) });
+            return res.render('train', { ...base, ...empty, quiz, state: 'done', result, reviewRows: result ? review(result, QUIZZES) : [], history: historyFor(t, staff.id) });
         }
         res.render('train', { ...base, ...empty, quiz, state: 'ready' });
     });
@@ -173,6 +228,7 @@ function registerRoutes(app, { getDb, getAdminUsers, currentStaff, isOwnerRank, 
         const staff = staffOf(req);
         if (!staff) return deny(req, res);
         const t = store(getDb());
+        const QUIZZES = allQuizzes(getDb());
         const assignment = t.assignments[staff.id];
         if (!assignment || assignment.completedAt || !QUIZZES[assignment.quiz]) return trainBack(res, { err: 'There is no quiz waiting for you to start.' });
         if (assignment.session) { // already started once: a repeat (refresh, back button, second tab) counts as leaving
@@ -205,6 +261,7 @@ function registerRoutes(app, { getDb, getAdminUsers, currentStaff, isOwnerRank, 
         const staff = staffOf(req);
         if (!staff) return deny(req, res);
         const t = store(getDb());
+        const QUIZZES = allQuizzes(getDb());
         const assignment = t.assignments[staff.id];
         if (!assignment || assignment.completedAt || !assignment.session || !QUIZZES[assignment.quiz]) return trainBack(res, { err: 'There is no open quiz for you to submit.' });
         if (String(req.body.token || '') !== assignment.session.token) {
@@ -215,7 +272,7 @@ function registerRoutes(app, { getDb, getAdminUsers, currentStaff, isOwnerRank, 
         const quiz = QUIZZES[assignment.quiz];
         const answers = {};
         for (const q of quiz.questions) answers[q.id] = req.body['q_' + q.id];
-        const g = grade(assignment.quiz, answers);
+        const g = grade(assignment.quiz, answers, QUIZZES);
         const attempt = t.results.filter(r => r.staffId === staff.id && r.quiz === assignment.quiz).length + 1;
         const result = {
             id: crypto.randomBytes(8).toString('hex'), staffId: staff.id, username: staff.username, rank: staff.rank,
@@ -239,6 +296,7 @@ function registerRoutes(app, { getDb, getAdminUsers, currentStaff, isOwnerRank, 
         const staff = staffOf(req);
         if (!staff) return deny(req, res);
         const assignment = store(getDb()).assignments[staff.id] || null;
+        const QUIZZES = allQuizzes(getDb());
         res.render('train-study', {
             staff, sections: SECTIONS, escalation: ESCALATION, weekly: WEEKLY, passPercent: PASS_PERCENT,
             quizzes: Object.values(QUIZZES).map(q => ({ key: q.key, title: q.title, count: q.questions.length, blurb: q.blurb })),
@@ -256,6 +314,7 @@ function registerRoutes(app, { getDb, getAdminUsers, currentStaff, isOwnerRank, 
     app.get('/settings/training', (req, res) => {
         if (!ownerOnly(req, res)) return;
         const t = store(getDb());
+        const QUIZZES = allQuizzes(getDb());
         const rows = getAdminUsers().map(u => {
             const a = t.assignments[u.id] || null;
             const last = t.results.filter(r => r.staffId === u.id).sort((x, y) => y.submittedAt - x.submittedAt)[0] || null;
@@ -268,7 +327,9 @@ function registerRoutes(app, { getDb, getAdminUsers, currentStaff, isOwnerRank, 
         const results = t.results.slice().sort((a, b) => b.submittedAt - a.submittedAt);
         res.render('settings-training', {
             rows, results, fmt, passPercent: PASS_PERCENT,
-            quizzes: Object.values(QUIZZES).map(q => ({ key: q.key, title: q.title, count: q.questions.length })),
+            quizzes: Object.values(QUIZZES).map(q => ({ key: q.key, title: q.title, count: q.questions.length, builtIn: !!BUILT_IN[q.key], createdBy: q.createdBy || '', createdAt: q.createdAt || null })),
+            nextKey: CUSTOM_KEYS.find(k => !QUIZZES[k] && !t.results.some(r => r.quiz === k)) || null, limits: LIMITS,
+            form: req.session && req.session.trainingForm ? (() => { const f = req.session.trainingForm; req.session.trainingForm = null; return f; })() : null,
             msg: String(req.query.msg || '').slice(0, 200) || null,
             err: String(req.query.err || '').slice(0, 300) || null
         });
@@ -278,6 +339,7 @@ function registerRoutes(app, { getDb, getAdminUsers, currentStaff, isOwnerRank, 
         if (!ownerOnly(req, res)) return;
         const db = getDb();
         const t = store(db);
+        const QUIZZES = allQuizzes(db);
         const staffId = String(req.body.staffId || '');
         const quizKey = String(req.body.quiz || '');
         const target = getAdminUsers().find(u => u.id === staffId);
@@ -290,7 +352,7 @@ function registerRoutes(app, { getDb, getAdminUsers, currentStaff, isOwnerRank, 
             console.log(`🎓 [training] ${req.session.user.username} removed the quiz assignment from ${target.username}`);
             return setBack(res, { msg: `Removed the quiz from ${target.username}. Past results are kept.` });
         }
-        if (!QUIZZES[quizKey]) return setBack(res, { err: 'Pick Quiz A or Quiz B.' });
+        if (!QUIZZES[quizKey]) return setBack(res, { err: 'Pick one of the quizzes in the list.' });
 
         t.assignments[staffId] = { quiz: quizKey, assignedBy: req.session.user.username || 'owner', assignedAt: Date.now(), completedAt: null, resultId: null, session: null };
         await safeSave();
@@ -307,8 +369,80 @@ function registerRoutes(app, { getDb, getAdminUsers, currentStaff, isOwnerRank, 
         if (!ownerOnly(req, res)) return;
         const result = store(getDb()).results.find(r => r.id === String(req.params.id));
         if (!result) return res.status(404).send('<h1>404</h1><p>Result not found.</p>');
-        res.render('settings-training-result', { result, quiz: QUIZZES[result.quiz] || null, rows: review(result), fmt, passPercent: PASS_PERCENT });
+        const QUIZZES = allQuizzes(getDb());
+        res.render('settings-training-result', { result, quiz: QUIZZES[result.quiz] || null, rows: review(result, QUIZZES), fmt, passPercent: PASS_PERCENT });
+    });
+
+    // ---------- ownership team: make / delete quizzes, delete responses ----------
+    app.post('/settings/training/quiz/create', async (req, res) => {
+        if (!ownerOnly(req, res)) return;
+        const db = getDb();
+        const t = store(db);
+        const QUIZZES = allQuizzes(db);
+        const title = String(req.body.title || '').replace(/[\u0000-\u001F]/g, ' ').trim().slice(0, LIMITS.title);
+        const blurb = String(req.body.blurb || '').replace(/[\u0000-\u001F]/g, ' ').trim().slice(0, LIMITS.blurb);
+        const raw = String(req.body.questions || '').slice(0, 60000);
+        const keep = (err) => { if (req.session) req.session.trainingForm = { title, blurb, questions: raw }; return setBack(res, { err }); };
+        // A letter that still has saved results is never reused, so an old response can't end up pointing at a different quiz.
+        const key = CUSTOM_KEYS.find(k => !QUIZZES[k] && !t.results.some(r => r.quiz === k));
+        if (!key) return keep('You already have the maximum number of quizzes. Delete one first.');
+        if (title.length < 3) return keep('Give the quiz a title (at least 3 characters).');
+        const { questions, errors } = parseQuestions(raw, key);
+        if (errors.length) return keep(errors.join(' '));
+        t.customQuizzes[key] = {
+            key, title: `Quiz ${key}: ${title}`, blurb: blurb || 'A quiz made by the ownership team.', levels: { 1: 'Custom' },
+            questions, createdBy: req.session.user.username || 'owner', createdAt: Date.now()
+        };
+        await safeSave();
+        console.log(`🎓 [training] ${req.session.user.username} created Quiz ${key} (${questions.length} questions)`);
+        return setBack(res, { msg: `Quiz ${key} created with ${questions.length} question${questions.length === 1 ? '' : 's'}. You can assign it from the Staff table.` });
+    });
+
+    app.post('/settings/training/quiz/:key/delete', async (req, res) => {
+        if (!ownerOnly(req, res)) return;
+        const db = getDb();
+        const t = store(db);
+        const key = String(req.params.key || '');
+        if (BUILT_IN[key]) return setBack(res, { err: `Quiz ${key} is built in and can't be deleted.` });
+        const quiz = t.customQuizzes[key];
+        if (!quiz) return setBack(res, { err: 'That quiz was not found.' });
+        delete t.customQuizzes[key];
+        // Nobody can take (or be waiting on) a quiz that no longer exists. Finished results are kept; delete them separately if you want them gone.
+        let dropped = 0;
+        for (const [staffId, a] of Object.entries(t.assignments)) if (a && a.quiz === key) { delete t.assignments[staffId]; dropped++; }
+        await safeSave();
+        console.log(`🎓 [training] ${req.session.user.username} deleted Quiz ${key} (${dropped} assignment(s) removed)`);
+        return setBack(res, { msg: `Deleted ${quiz.title}.${dropped ? ` ${dropped} assignment${dropped === 1 ? ' was' : 's were'} removed.` : ''} Its past results are kept, without the question breakdown.` });
+    });
+
+    app.post('/settings/training/result/:id/delete', async (req, res) => {
+        if (!ownerOnly(req, res)) return;
+        const db = getDb();
+        const t = store(db);
+        const id = String(req.params.id || '');
+        const idx = t.results.findIndex(r => r.id === id);
+        if (idx === -1) return setBack(res, { err: 'That response was not found.' });
+        const [gone] = t.results.splice(idx, 1);
+        // If that response is the one a staff member's page is showing, clear the assignment so they get a clean slate (assign again to allow a new attempt).
+        for (const [staffId, a] of Object.entries(t.assignments)) if (a && a.resultId === id) delete t.assignments[staffId];
+        await safeSave();
+        console.log(`🎓 [training] ${req.session.user.username} deleted ${gone.username}'s Quiz ${gone.quiz} response (attempt #${gone.attempt})`);
+        return setBack(res, { msg: `Deleted ${gone.username}'s Quiz ${gone.quiz} response (attempt #${gone.attempt}).` });
+    });
+
+    app.post('/settings/training/results/delete-all', async (req, res) => {
+        if (!ownerOnly(req, res)) return;
+        const db = getDb();
+        const t = store(db);
+        if (String(req.body.confirm || '').trim() !== 'DELETE') return setBack(res, { err: 'Type DELETE in the box to delete every response.' });
+        const n = t.results.length;
+        if (!n) return setBack(res, { err: 'There are no responses to delete.' });
+        t.results = [];
+        for (const [staffId, a] of Object.entries(t.assignments)) if (a && a.completedAt) delete t.assignments[staffId];
+        await safeSave();
+        console.log(`🎓 [training] ${req.session.user.username} deleted ALL ${n} quiz response(s)`);
+        return setBack(res, { msg: `Deleted all ${n} response${n === 1 ? '' : 's'}. Quizzes that were finished are cleared, and anyone with a quiz still waiting keeps it.` });
     });
 }
 
-module.exports = { registerRoutes, grade, review, QUIZZES, PASS_PERCENT };
+module.exports = { registerRoutes, grade, review, parseQuestions, allQuizzes, QUIZZES: BUILT_IN, PASS_PERCENT };

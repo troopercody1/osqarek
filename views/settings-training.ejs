@@ -92,11 +92,46 @@
     <h1>Staff training</h1>
     <p class="page-sub">Assign a quiz to a staff login and see how they did. Staff take it at <code>/train</code> and can study with the shared guide at <code>/train/study</code>. Quizzes are graded automatically, the pass mark is <%= passPercent %>%, and each assignment allows one attempt (assign it again to allow another). Questions are shown in a random order, and leaving the quiz tab or window invalidates the attempt.</p>
 
-    <div class="card" style="margin-bottom:6px;"><div class="pad small" style="line-height:1.6;">
-        <% quizzes.forEach(function (q) { %><strong><%= q.title %></strong> (<%= q.count %> questions)<br><% }) %>
-    </div></div>
 
-    <h2 style="font-size:15px;color:#f3f1ff;margin:18px 0 10px;">Staff</h2>
+    <h2 style="font-size:15px;color:#f3f1ff;margin:18px 0 10px;">Quizzes</h2>
+    <div class="card"><div class="tbl-wrap"><table class="t">
+        <tr><th>Quiz</th><th>Questions</th><th>Made by</th><th></th></tr>
+        <% quizzes.forEach(function (q) { %>
+        <tr>
+            <td><strong><%= q.title %></strong></td>
+            <td><%= q.count %></td>
+            <td><% if (q.builtIn) { %><span class="pill p-info">Built in</span><% } else { %><%= q.createdBy %> <span class="small"><%= q.createdAt ? fmt(q.createdAt) : '' %></span><% } %></td>
+            <td>
+                <% if (!q.builtIn) { %>
+                <form class="inline" method="POST" action="/settings/training/quiz/<%= q.key %>/delete" onsubmit="return confirm('Delete Quiz <%= q.key %>? Anyone assigned to it loses the assignment. Past results are kept.');">
+                    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                    <button class="btn" type="submit" style="color:#ff6b8a;">Delete quiz</button>
+                </form>
+                <% } else { %><span class="small">Can&rsquo;t be deleted</span><% } %>
+            </td>
+        </tr>
+        <% }) %>
+    </table></div></div>
+
+    <details class="card" style="margin-top:12px;"<%= form ? ' open' : '' %>><summary class="pad" style="cursor:pointer;font-weight:600;color:#f3f1ff;">&#10133; Make a new quiz<%= nextKey ? ' (it will be Quiz ' + nextKey + ')' : '' %></summary>
+        <div class="pad">
+        <% if (!nextKey) { %><p class="small">You have the maximum number of quizzes. Delete one to make room.</p><% } else { %>
+        <form method="POST" action="/settings/training/quiz/create">
+            <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+            <label for="qz-title">Title (shown as &ldquo;Quiz <%= nextKey %>: &hellip;&rdquo;)</label>
+            <input type="text" id="qz-title" name="title" maxlength="<%= limits.title %>" required value="<%= form ? form.title : '' %>" style="margin-bottom:12px;">
+            <label for="qz-blurb">Short description (optional)</label>
+            <input type="text" id="qz-blurb" name="blurb" maxlength="<%= limits.blurb %>" value="<%= form ? form.blurb : '' %>" style="margin-bottom:12px;">
+            <label for="qz-q">Questions</label>
+            <textarea id="qz-q" name="questions" required style="min-height:260px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;" placeholder="Q: What does /ping do?&#10;* Checks the bot's latency&#10;- Pings every staff member&#10;- Restarts the bot&#10;Why: /ping checks latency. /ping-all-staff is the emergency command."><%= form ? form.questions : '' %></textarea>
+            <p class="small" style="margin:8px 0 12px;">Separate questions with a blank line. Start the question with <code>Q:</code>, the ONE correct option with <code>* </code>, wrong options with <code>- </code> (2 to <%= limits.maxOptions %> options in total), and an optional explanation with <code>Why:</code>. Staff see the options shuffled and the questions in a random order. Up to <%= limits.questions %> questions.</p>
+            <button class="btn btn-primary" type="submit">Create quiz</button>
+        </form>
+        <% } %>
+        </div>
+    </details>
+
+    <h2 style="font-size:15px;color:#f3f1ff;margin:22px 0 10px;">Staff</h2>
     <div class="card"><div class="tbl-wrap"><table class="t">
         <tr><th>Login</th><th>Rank</th><th>Status</th><th>Latest result</th><th>Assign</th></tr>
         <% rows.forEach(function (r) { %>
@@ -120,8 +155,7 @@
                     <input type="hidden" name="_csrf" value="<%= csrfToken %>">
                     <input type="hidden" name="staffId" value="<%= r.id %>">
                     <select name="quiz" aria-label="Quiz for <%= r.username %>">
-                        <option value="A"<%= r.assigned && r.assigned.quiz === 'A' ? ' selected' : '' %>>Quiz A</option>
-                        <option value="B"<%= r.assigned && r.assigned.quiz === 'B' ? ' selected' : '' %>>Quiz B</option>
+                        <% quizzes.forEach(function (q) { %><option value="<%= q.key %>"<%= r.assigned && r.assigned.quiz === q.key ? ' selected' : '' %>><%= q.title %></option><% }) %>
                         <% if (r.assigned) { %><option value="none">Remove assignment</option><% } %>
                     </select>
                     <button class="btn btn-primary" type="submit"><%= r.assigned ? (r.assigned.done ? 'Assign again' : 'Update') : 'Assign' %></button>
@@ -144,12 +178,26 @@
                 <td><% if (x.invalidated) { %><span class="pill p-bad" title="<%= x.invalidReason %>">Invalidated</span><% } else if (x.passed) { %><span class="pill p-ok">Passed</span><% } else { %><span class="pill p-bad">Not passed</span><% } %></td>
                 <td>#<%= x.attempt %></td>
                 <td><%= fmt(x.submittedAt) %></td>
-                <td><a class="btn" href="/settings/training/result/<%= x.id %>">View</a></td>
+                <td style="white-space:nowrap;">
+                    <a class="btn" href="/settings/training/result/<%= x.id %>">View</a>
+                    <form class="inline" method="POST" action="/settings/training/result/<%= x.id %>/delete" style="display:inline;" onsubmit="return confirm('Delete this response? This cannot be undone.');">
+                        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                        <button class="btn" type="submit" style="color:#ff6b8a;">Delete</button>
+                    </form>
+                </td>
             </tr>
             <% }) %>
         </table></div>
         <% } %>
     </div>
+
+    <% if (results.length) { %>
+    <form class="inline" method="POST" action="/settings/training/results/delete-all" style="margin-top:12px;" onsubmit="return confirm('Delete EVERY response? This cannot be undone.');">
+        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+        <input type="text" name="confirm" placeholder="Type DELETE to confirm" autocomplete="off" style="max-width:220px;" aria-label="Type DELETE to confirm">
+        <button class="btn" type="submit" style="color:#ff6b8a;">Delete all responses</button>
+    </form>
+    <% } %>
 </div>
 </body>
 </html>

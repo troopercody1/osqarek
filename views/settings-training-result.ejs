@@ -86,6 +86,10 @@
 <body>
 <div class="page">
     <a href="/settings/training" class="back">&#8592; Back to Staff training</a>
+    <form method="POST" action="/settings/training/result/<%= result.id %>/delete" style="float:right;" onsubmit="return confirm('Delete this response? This cannot be undone.');">
+        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+        <button class="btn" type="submit" style="color:#ff6b8a;">Delete this response</button>
+    </form>
 
     <h1><%= result.username %> &middot; Quiz <%= result.quiz %></h1>
     <p class="page-sub"><%= quiz ? quiz.title : 'Quiz ' + result.quiz %> &middot; attempt #<%= result.attempt %> &middot; submitted <%= fmt(result.submittedAt) %></p>
