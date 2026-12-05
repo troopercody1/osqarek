@@ -629,7 +629,7 @@
                 </div>
                 <div class="row-end">
                     <% if (a.rank === 'owner') { %>
-                    <span class="badge badge-info" title="Ownership can't be revoked">Owner · protected</span>
+                    <span class="badge badge-info" title="Only the Bot Owner can revoke an owner login">Owner</span>
                     <% } else if (a.rank === 'admin') { %>
                     <span class="badge badge-info">Admin</span>
                     <% } else { %>
@@ -706,7 +706,7 @@
                     <div class="row-desc" style="margin-top:10px;">
                         A random 6-digit temporary password is generated. They set their own on first login.
                         <% if (staffAssignable.length > 1) { %>
-                        Owners can add owners, admins and mods (ownership can never be revoked). Admins can add mods. Mods only get the dashboard, not Settings.
+                        <% if (staffAssignable.indexOf('owner') !== -1) { %>As the Bot Owner you can add and revoke every rank, including owners. Owners can add and revoke admins and mods. Admins can add mods.<% } else { %>Owners can add and revoke admins and mods (anyone ranked below them). Only the Bot Owner can add or revoke owners. Admins can add mods.<% } %> Mods only get the dashboard, not Settings.
                         <% } else { %>
                         As an admin you can add mods. Mods only get the dashboard, not Settings.
                         <% } %>

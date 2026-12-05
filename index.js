@@ -17,8 +17,9 @@ const coOwnerAnswerKey = require('./views/handlers/co-owner-answers.json');
 // as settings/cases/bannedWords), not a separate file.
 // Shape: [{ id, username, password (scrypt hash, never plain text), rank: "owner" | "admin" | "mod", passwordChanged, discordId, ... }]
 // Ranks (highest first):
-//   owner - full /settings access. Can add owners, admins and mods, edit admins/mods and remove admins/mods.
-//           Ownership can never be revoked from the dashboard (not even by another owner).
+//   owner - full /settings access. Can add and revoke admins and mods (anyone ranked below them) and edit admins/mods.
+//           Owners can't add, edit or revoke other owners: only the Bot Owner's login can add or revoke owners.
+//           The Bot Owner's own login can never be revoked.
 //   admin - full /settings access, but in Staff Access can only add and edit mods.
 //   mod   - normal dashboard only (/config etc.), no /settings.
 // "passwordChanged": false (or missing) forces that account to pick a new
@@ -100,13 +101,23 @@ function isOwnerRank(sessionUser) {
     return sessionUser?.id === 'admin' && sessionUser?.rank === 'owner';
 }
 // What a staff login of rank `actorRank` may do in Settings -> Staff Access.
-function assignableRanks(actorRank) {
-    if (actorRank === 'owner') return ['owner', 'admin', 'mod'];
+// The Bot Owner's dashboard login: an owner login whose linked Discord ID is the hard-coded Bot Owner (botowner.js).
+function isBotOwnerAccount(account) {
+    return !!(account && account.rank === 'owner' && account.discordId && require('./botowner').isBotOwner(account.discordId));
+}
+// Owners add admins and mods (ranked below them); only the Bot Owner's login can also add owners.
+function assignableRanks(actorRank, actorIsBotOwner = false) {
+    if (actorRank === 'owner') return actorIsBotOwner ? ['owner', 'admin', 'mod'] : ['admin', 'mod'];
     if (actorRank === 'admin') return ['mod'];
     return [];
 }
+// Owners can revoke anyone ranked below them (admins, mods). The Bot Owner's login can revoke every login, owners
+// included. Nobody can revoke their own login, and the Bot Owner's login can't be revoked by anyone.
 function canRevokeStaff(actor, target) {
-    return actor?.rank === 'owner' && target.rank !== 'owner'; // ownership is never revocable
+    if (!actor || !target || actor.id === target.id) return false;
+    if (isBotOwnerAccount(target)) return false;
+    if (isBotOwnerAccount(actor)) return true;
+    return actor.rank === 'owner' && target.rank !== 'owner';
 }
 function canEditStaff(actor, target) {
     if (!actor) return false;
@@ -1372,7 +1383,7 @@ app.get('/settings', (req, res) => {
             pending: u.passwordChanged !== true, isSelf: u.id === actor.id,
             canEdit: canEditStaff(actor, u), canRevoke: canRevokeStaff(actor, u)
         }));
-        const staffAssignable = assignableRanks(actor.rank);
+        const staffAssignable = assignableRanks(actor.rank, isBotOwnerAccount(actor));
         res.render('settings', { staffAccounts, staffAssignable, botOwnerLogin: isBotOwnerLogin(req), rankLabel: RANK_LABEL, staffFlash, staffError: String(req.query.staffErr || '').slice(0, 200) || null, user: req.session.user, settings: db.settings || {}, bannedWords: db.bannedWords || [], msg: req.query.msg || null, coOwnerApplicationCount: (db.coOwnerApplications || []).length, modApplicationCount: (db.modApplications || []).length, mailConfigured: mailbox.isConfigured(), mailUser: (process.env.MAIL_USER || '').trim(), supportOpenCount: supportThreads.countOpen(db.supportRequests), supportTotalCount: (db.supportRequests || []).length });
     } else res.status(403).send("<h1>403 Forbidden</h1><p>Access denied.</p>");
 });
@@ -2145,7 +2156,8 @@ app.post('/settings/reset', async (req, res) => {
 
 // --- STAFF CREDENTIALS (Settings → Staff Access) ---
 // Who can do what (see canEditStaff / canRevokeStaff / assignableRanks near the top of this file):
-//   Owner: add owners/admins/mods, edit admins/mods (and themselves), remove admins/mods. Ownership is never revocable.
+//   Owner: add admins/mods, edit admins/mods (and themselves), revoke admins/mods (anyone ranked below them).
+//   Bot Owner's login: everything an owner can do, plus add and revoke owners (never its own login).
 //   Admin: add mods, edit mods (and themselves). Can't remove anyone.
 //   Mod:   no access to this page.
 // Add: creates a login of the chosen rank tied to a Discord user ID with a random 6-digit temporary password
@@ -2163,7 +2175,7 @@ const isBotOwnerLogin = (req) => {
 
 app.post('/settings/staff/add', async (req, res) => {
     const actor = currentStaff(req);
-    const allowedRanks = isAdminRank(req.session.user) && actor ? assignableRanks(actor.rank) : [];
+    const allowedRanks = isAdminRank(req.session.user) && actor ? assignableRanks(actor.rank, isBotOwnerAccount(actor)) : [];
     if (allowedRanks.length === 0) return res.status(403).send("Forbidden");
     const username = String(req.body.username || '').trim();
     const discordId = String(req.body.discordId || '').trim();
@@ -2444,8 +2456,9 @@ app.post('/settings/staff/revoke', async (req, res) => {
     const index = accounts.findIndex(u => u.id === String(req.body.id || ''));
     if (index === -1) return staffBack(res, { err: 'That login no longer exists.' });
     const account = accounts[index];
-    if (account.rank === 'owner') return staffBack(res, { err: 'Ownership can\'t be revoked.' });
-    if (!canRevokeStaff(actor, account)) return staffBack(res, { err: 'Only owners can remove staff logins.' });
+    if (account.id === actor.id) return staffBack(res, { err: "You can't revoke your own login." });
+    if (isBotOwnerAccount(account)) return staffBack(res, { err: "The Bot Owner's login can't be revoked." });
+    if (!canRevokeStaff(actor, account)) return staffBack(res, { err: account.rank === 'owner' ? 'Only the Bot Owner can revoke an owner login.' : 'You can only revoke logins ranked below yours (owners only).' });
 
     accounts.splice(index, 1);
     try { await db.save(); }
@@ -2776,10 +2789,44 @@ async function reloadDatabase(source = 'auto', uploaded = null) {
     }
 }
 
+// --- MOD ACTION HISTORY (feeds /latest-action) ---
+// Every logAction() call that names a moderator is also stored in db.modLogs (newest last, capped), because
+// /latest-action reads from there. Bot/system messages with no moderator (startup, stats sync...) are skipped.
+const MOD_LOG_LIMIT = 200;
+function recordModLog(title, description) {
+    try {
+        const text = String(description || '');
+        const grab = (...labels) => {
+            for (const label of labels) {
+                const m = text.match(new RegExp('(?:\\*\\*)?' + label + ':(?:\\*\\*)?\\s*([^\\n]+)', 'i'));
+                if (m) return m[1].trim();
+            }
+            return null;
+        };
+        const moderator = grab('Moderator', 'Mod', 'Admin', 'Ended By', 'By');
+        if (!moderator) return;
+        const target = grab('User', 'Target', 'Recipient', 'Staff', 'ID', 'Channel') || 'N/A';
+        const reason = grab('Reason', 'Message');
+        if (!Array.isArray(db.modLogs)) db.modLogs = [];
+        db.modLogs.push({
+            action: String(title || 'Action').replace(/\s+/g, ' ').trim(),
+            target,
+            moderator,
+            reason: reason || null,
+            timestamp: Date.now()
+        });
+        if (db.modLogs.length > MOD_LOG_LIMIT) db.modLogs = db.modLogs.slice(-MOD_LOG_LIMIT);
+        if (typeof safeSave === 'function') Promise.resolve(safeSave()).catch(() => {});
+    } catch (err) {
+        console.error('❌ Failed to record mod log:', err.message);
+    }
+}
+
 // --- LOGGING SYSTEM ---
-// Sends a DM to the affected member (with evidence attached) and posts the
-// evidence to the mod log channel alongside the standard logAction embed.
+// Sends a DM to the affected member and posts to the mod log channel alongside the standard
+// logAction embed. `evidence` is an optional attachment and is no longer used by /mod kick or /mod mute.
 async function logActionWithEvidence(guild, targetUser, title, description, color, dmTitle, dmDescription, evidence) {
+    recordModLog(title, description);
     // 1. DM the member with the reason and evidence
     try {
         const dmEmbed = new EmbedBuilder()
@@ -2818,6 +2865,7 @@ async function logActionWithEvidence(guild, targetUser, title, description, colo
 }
 
 function logAction(guild, title, description, color = 0x00FF00) {
+    recordModLog(title, description);
     try {
         if (!db.modLogChannel) return;
 
@@ -5978,9 +6026,6 @@ if (commandName === 'warn' && options.getSubcommand() === 'clear') {
                 switch (subcommand) {
                     case 'kick':
                         if (!isMod) return interaction.editReply("❌ You need **Moderator+** to use this.");
-                        const kickEvidence = options.getAttachment('evidence');
-                        if (!kickEvidence) return interaction.editReply("❌ Evidence (an attachment) is required to use `/mod kick`.");
-
                         await logActionWithEvidence(
                             guild,
                             target,
@@ -5989,7 +6034,7 @@ if (commandName === 'warn' && options.getSubcommand() === 'clear') {
                             0xFF4500,
                             '👢 You have been kicked',
                             `**Server:** ${guild.name}\n**Reason:** ${reason}\n**Moderator:** ${user.tag}`,
-                            kickEvidence
+                            null
                         );
 
                         await targetMember.kick(reason);
@@ -6010,9 +6055,6 @@ if (commandName === 'warn' && options.getSubcommand() === 'clear') {
 
                     case 'mute':
                         if (!isTrial) return interaction.editReply("❌ You need **Trial Moderator+** to use this.");
-                        const muteEvidence = options.getAttachment('evidence');
-                        if (!muteEvidence) return interaction.editReply("❌ Evidence (an attachment) is required to use `/mod mute`.");
-
                         const minutes = options.getInteger('minutes');
                         await targetMember.timeout(minutes * 60 * 1000, reason);
 
@@ -6024,7 +6066,7 @@ if (commandName === 'warn' && options.getSubcommand() === 'clear') {
                             0x808080,
                             '🔇 You have been muted',
                             `**Server:** ${guild.name}\n**Duration:** ${minutes} minutes\n**Reason:** ${reason}\n**Moderator:** ${user.tag}`,
-                            muteEvidence
+                            null
                         );
 
                         return interaction.editReply(`🔇 Muted ${target.tag} for ${minutes} minutes.`);
