@@ -490,6 +490,11 @@ app.use((req, res, next) => {
 // came from a local staff login is checked against db.adminUsers on every request.
 app.use((req, res, next) => {
     const sess = req.session;
+    // Staff sign in with a username + password (or a passkey) only. A leftover session from the old "Sign in with Discord"
+    // staff login is ended here so it can't be used any more. (Help center / verify / application Discord logins don't set isHeadAdmin.)
+    if (sess?.isHeadAdmin && sess.user && sess.user.id !== 'admin') {
+        return sess.destroy(() => res.redirect('/login?msg=' + encodeURIComponent('Staff sign-in now uses a username and password (or a passkey). Please sign in again.')));
+    }
     if (sess?.user?.id === 'admin' && sess.isHeadAdmin) {
         const account = getAdminUsers().find(u => sess.staffId ? u.id === sess.staffId : u.username === sess.user.username);
         if (!account) return sess.destroy(() => res.redirect('/login?msg=Your+access+has+been+revoked'));
@@ -546,6 +551,8 @@ app.use((req, res, next) => {
         '/auth/callback',
         '/auth/admin',
         '/auth/verify-admin',
+        '/auth/passkey/login/options',
+        '/auth/passkey/login/verify',
         '/auth/unlock',
         '/auth/unlock/request',
         '/auth/unlock/verify',
@@ -791,7 +798,7 @@ app.get('/support/my-requests', (req, res) => {
 app.get('/login', (req, res) => {
     if (req.query.next) rememberReturn(req, req.query.next);
     if (req.session?.user && req.session.isHeadAdmin) return res.redirect(afterLoginPath(req));
-    res.render('login', { error: req.query.error || null, stats: { botName: client?.user?.username || "OsQarek’s Universe" } });
+    res.render('login', { error: req.query.error || null, msg: req.query.msg || null, stats: { botName: client?.user?.username || "OsQarek’s Universe" } });
 });
 
 app.get('/admin/user/:userId', checkAuth, (req, res) => {
@@ -818,34 +825,10 @@ app.post('/logout', (req, res) => {
     });
 });
 
-app.get('/auth/discord', (req, res) => {
-    if (req.query.next) rememberReturn(req, req.query.next);
-    req.session.oauthState = crypto.randomBytes(16).toString('hex');
-    const params = new URLSearchParams({ client_id: process.env.CLIENT_ID, redirect_uri: process.env.DASHBOARD_CALLBACK_URL, response_type: 'code', scope: 'identify guilds.members.read', state: req.session.oauthState });
-    res.redirect(`https://discord.com/api/oauth2/authorize?${params.toString()}`);
-});
-
-app.get('/auth/callback', async (req, res) => {
-    const { code, state } = req.query;
-    const expectedState = req.session.oauthState;
-    delete req.session.oauthState;
-    if (!csrfTokensMatch(expectedState, state)) return res.redirect('/login?error=' + encodeURIComponent('Login session expired or invalid. Please try again.'));
-    try {
-        const tokenResponse = await postWithRateLimitRetry('https://discord.com/api/oauth2/token', new URLSearchParams({ client_id: process.env.CLIENT_ID, client_secret: process.env.DISCORD_CLIENT_SECRET, grant_type: 'authorization_code', code, redirect_uri: process.env.DASHBOARD_CALLBACK_URL }), { headers: { 'Content-Type': 'application/x-www-form-urlencoded' } });
-        const user = (await axios.get('https://discord.com/api/users/@me', { headers: { Authorization: `Bearer ${tokenResponse.data.access_token}` } })).data;
-        const member = (await axios.get(`https://discord.com/api/users/@me/guilds/${GUILD_ID}/member`, { headers: { Authorization: `Bearer ${tokenResponse.data.access_token}` } })).data;
-        if (!member.roles.some(r => ALLOWED_ROLES.includes(r))) return res.redirect('/login?error=Unauthorized');
-        req.session.user = user;
-        req.session.isHeadAdmin = true;
-        res.redirect(afterLoginPath(req));
-    } catch (err) {
-        const status = err.response?.status;
-        console.error('❌ [oauth callback] Discord auth failed:', err.response?.data || err.message);
-        if (status === 429) {
-            return res.redirect('/login?error=' + encodeURIComponent("Discord is rate-limiting this server right now. Please wait a bit and try logging in again."));
-        }
-        res.redirect('/login?error=AuthFailed');
-    }
+// Staff no longer sign in with Discord: only a username + password (/auth/admin) or a passkey. The Discord login stays
+// for the help center, verification and the application forms. These old URLs just send people to the staff login.
+app.get(['/auth/discord', '/auth/callback'], (req, res) => {
+    res.redirect('/login?error=' + encodeURIComponent('Staff sign-in now uses a username and password, or a passkey.'));
 });
 
 app.get('/auth/admin', (req, res) => {
@@ -1286,6 +1269,19 @@ app.post('/verify/submit', async (req, res) => {
     }
 });
 
+// Starts the dashboard session for a staff login (shared by the password form and passkey sign-in).
+// Returns true when the person must choose their own password before doing anything else.
+function startStaffSession(req, account) {
+    security.onLoginSuccess(req, account);
+    const rank = normalizeRank(account.rank);
+    req.session.user = { id: 'admin', username: account.username, rank, avatar: null };
+    req.session.isHeadAdmin = true;
+    req.session.staffId = account.id;
+    req.session.staffEpoch = account.sessionEpoch || 0;
+    req.session.mustChangePassword = account.passwordChanged !== true;
+    return req.session.mustChangePassword;
+}
+
 app.post('/auth/verify-admin', async (req, res) => {
     const adminUsers = getAdminUsers();
 
@@ -1306,15 +1302,7 @@ app.post('/auth/verify-admin', async (req, res) => {
     catch (err) { console.error('❌ [verify-admin] Password check failed:', err.message); }
 
     if (valid) {
-        security.onLoginSuccess(req, account);
-        const rank = normalizeRank(account.rank);
-        req.session.user = { id: 'admin', username: account.username, rank, avatar: null };
-        req.session.isHeadAdmin = true;
-        req.session.staffId = account.id;
-        req.session.staffEpoch = account.sessionEpoch || 0;
-        req.session.mustChangePassword = account.passwordChanged !== true;
-
-        if (req.session.mustChangePassword) {
+        if (startStaffSession(req, account)) {
             return res.redirect('/auth/change-password');
         }
         res.redirect(afterLoginPath(req));
@@ -1323,6 +1311,11 @@ app.post('/auth/verify-admin', async (req, res) => {
         const failMessage = await security.onLoginFailure(req, submittedUsername, account);
         res.redirect('/auth/admin?error=' + encodeURIComponent(failMessage));
     }
+});
+
+// --- PASSKEYS (staff sign-in without typing a password; see features/passkeys.js) ---
+require('./features/passkeys').registerRoutes(app, {
+    getAdminUsers, safeSave, startStaffSession, afterLoginPath, security, checkAuth
 });
 
 // --- FORCED PASSWORD CHANGE (first login) ---

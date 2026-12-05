@@ -89,16 +89,17 @@
 <body>
     <div class="login-card">
         <h1><%= stats?.botName || 'Dashboard' %></h1>
-        <p>Sign in to manage OsQarek's Universe.</p>
+        <p>Staff sign-in for OsQarek's Universe.</p>
 
+        <% if (typeof msg !== 'undefined' && msg) { %><div class="error-msg" style="color:#5fe3a1;border-color:#5fe3a1;background:rgba(95,227,161,.1);"><%= msg %></div><% } %>
         <% if (error) { %>
             <div class="error-msg">
                 <%= error %>
             </div>
         <% } %>
 
-        <a href="/auth/discord" class="btn-discord">Sign in with Discord</a>
-        <a href="/auth/admin" class="btn-admin">Sign in as administrator</a>
+        <a href="/auth/admin" class="btn-admin">Sign in with username &amp; password</a>
+        <%- include('partials/passkey-login') %>
     </div>
 </body>
 </html>

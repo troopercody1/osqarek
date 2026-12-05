@@ -100,6 +100,7 @@
         </nav>
         <div class="side-foot">
             <% if (isAdmin) { %><a href="/settings" class="sidebar-link"><%- ico('wrench') %>Site settings</a><% } %>
+            <a href="/account/passkeys" class="sidebar-link"><%- ico('wrench') %>My passkeys</a>
             <form action="/logout" method="POST" style="margin:0;"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><button type="submit" class="sidebar-link logout"><%- ico('out') %>Log out</button></form>
         </div>
     </aside>
