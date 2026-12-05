@@ -6,6 +6,7 @@ const context = require('./context');
 const actions = require('./actions');
 const rolelock = require('./rolelock');
 const { getConfig } = require('./config');
+const notices = require('./notices');
 const { store, brandEmbed, recordEvent, formatDuration, ts, truncate } = require('./util');
 
 const INCIDENT_CAP = 50;
@@ -123,12 +124,14 @@ async function startRaidMode(guild, { manual = false, minutes = null, startedBy 
         return u ? `• ${u.tag} (${Math.floor(accountAgeDays(u))}d old)` : `• <@${j.id}>`;
     }).join('\n');
 
+    // Title / description can be customised on the dashboard (Lockdown & drills page); blank = the built-in text.
+    const vars = { joins: trigger.length, seconds: cfg.windowSeconds, threshold: cfg.joinThreshold, ends: ts(d.state.until), moderator: startedBy || 'staff' };
     const embed = brandEmbed({
-        title: manual ? '🚨 Raid mode enabled (manual)' : '🚨 Raid mode activated',
+        title: notices.fill(notices.pick('raidStart', 'title', manual ? '🚨 Raid mode enabled (manual)' : '🚨 Raid mode activated'), vars),
         color: 0xFF0000,
-        description: manual
+        description: notices.fill(notices.pick('raidStart', 'message', manual
             ? `Raid mode was switched on by ${startedBy || 'staff'}.`
-            : `**${trigger.length}** members joined within **${cfg.windowSeconds}s** (threshold ${cfg.joinThreshold}).`,
+            : `**${trigger.length}** members joined within **${cfg.windowSeconds}s** (threshold ${cfg.joinThreshold}).`), vars),
         fields: [
             { name: 'Action on new joins', value: cfg.action === 'alert' ? 'Alert only' : `${cfg.action}${cfg.action === 'timeout' ? ` (${cfg.timeoutMinutes}m)` : ''}${cfg.youngAccountDays > 0 ? ` — accounts under ${cfg.youngAccountDays}d` : ''}`, inline: true },
             { name: 'Ends', value: ts(d.state.until), inline: true },
@@ -166,10 +169,11 @@ async function endRaidMode(guild, { by = 'timer' } = {}) {
     const roles = await rolelock.release(guild, 'raid', { reason: `Raid mode ended (${by})` }).catch((err) => { console.error('❌ Raid: could not restore role permissions:', err.message); return null; });
 
     if (incident) {
+        const endVars = { duration: formatDuration(incident.endedAt - incident.startedAt), by };
         const embed = brandEmbed({
-            title: '✅ Raid mode ended',
+            title: notices.fill(notices.pick('raidEnd', 'title', '✅ Raid mode ended'), endVars),
             color: 0x2ECC71,
-            description: `Ended (${by}) after ${formatDuration(incident.endedAt - incident.startedAt)}.`,
+            description: notices.fill(notices.pick('raidEnd', 'message', `Ended (${by}) after ${formatDuration(incident.endedAt - incident.startedAt)}.`), endVars),
             fields: [
                 { name: 'Joins seen', value: String(incident.joins), inline: true },
                 { name: `${cfg.action === 'alert' ? 'Alerted' : 'Actioned'}`, value: String(incident.actioned), inline: true },

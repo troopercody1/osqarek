@@ -203,6 +203,29 @@ const roleSel = (name, optional) => '<select name="' + name + '"' + (optional ? 
     </div>
 
     <div class="panel">
+        <h2>Real lockdown &amp; raid messages</h2>
+        <p class="fx-sub">Customise the messages sent for a <b>real</b> server lockdown and real raid mode (the drill notices are above). Leave a box empty to keep the old behaviour. Placeholders like <code>{moderator}</code> are filled in when the message is sent.</p>
+        <% fx_.notices.forEach(n => { %>
+        <details style="margin-top:12px">
+            <summary style="cursor:pointer;color:#a58bff">✏️ <%= n.label %><%= Object.keys(n.custom).length ? ' (custom: ' + Object.keys(n.custom).join(', ') + ')' : '' %></summary>
+            <form action="/lockdown/notices/<%= n.key %>" method="POST" class="fx-form" style="display:block;margin-top:10px">
+                <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                <p class="fx-small">Empty = <%= n.blankMeans %> Placeholders: <code><%= n.placeholders.join('  ') %></code></p>
+                <% Object.keys(n.fields).forEach(f => { %>
+                <div class="wide"><label><%= f.charAt(0).toUpperCase() + f.slice(1) %></label>
+                    <% if (f === 'message') { %><textarea name="<%= f %>" rows="4" maxlength="<%= n.fields[f] %>"><%= n.custom[f] || '' %></textarea>
+                    <% } else { %><input name="<%= f %>" maxlength="<%= n.fields[f] %>" value="<%= n.custom[f] || '' %>"><% } %></div>
+                <% }) %>
+                <div class="fx-inline">
+                    <button class="fx-btn" type="submit">💾 Save</button>
+                    <button class="fx-btn" type="submit" name="reset" value="1" onclick="return confirm('Reset this message to the default?');">↩ Reset to default</button>
+                </div>
+            </form>
+        </details>
+        <% }) %>
+    </div>
+
+    <div class="panel">
         <h2>Last action</h2>
         <% const l = fx_.last; if (l) { %>
             <div class="fx-stat">

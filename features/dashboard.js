@@ -4,6 +4,7 @@ const actions = require('./actions');
 const { FEATURES, FEATURE_NAMES, getConfig, applyForm, resetFeature, setValue } = require('./config');
 const { searchCases, caseTime, userLabel } = require('./cases');
 const { dayKey, isSnowflake } = require('./util');
+const notices = require('./notices');
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -135,8 +136,25 @@ function register(ctx, modules) {
             server, busy: st.busy, lockedChannels, drills, last,
             lockable: g ? L.lockableChannels(g).map((c) => ({ id: c.id, name: c.name })) : [],
             defaultMinutes: L.DEFAULT_DRILL_MINUTES, maxMinutes: L.MAX_DRILL_MINUTES,
+            notices: Object.entries(notices.NOTICES).map(([key, n]) => ({ key, label: n.label, fields: n.fields, placeholders: n.placeholders, blankMeans: n.blankMeans, custom: notices.get(key) })),
             fieldMax: Object.fromEntries(Object.entries(L.MESSAGE_FIELDS).map(([k, v]) => [k, v.max])),
         });
+    });
+
+    // Customise the REAL lockdown / raid messages (see features/notices.js). Blank fields use the old behaviour.
+    app.post('/lockdown/notices/:key', checkAuth, async (req, res) => {
+        const key = req.params.key;
+        const def = notices.NOTICES[key];
+        if (!def) return res.status(400).send('Unknown message');
+        if (req.body?.reset) {
+            notices.reset(key);
+            await safeSave();
+            return back(res, '/lockdown', `${def.label} reset to the default`);
+        }
+        const r = notices.set(key, req.body || {});
+        if (!r.ok) return back(res, '/lockdown', `❌ ${r.error}`);
+        await safeSave();
+        back(res, '/lockdown', r.custom.length ? `${def.label} saved (blank fields use the default)` : `${def.label} is using the default`);
     });
 
     // Customise the drill notices. Blank fields fall back to the built-in message; "reset" clears them all.

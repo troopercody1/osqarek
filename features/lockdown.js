@@ -14,6 +14,7 @@ const { ChannelType, PermissionFlagsBits } = require('discord.js');
 const context = require('./context');
 const actions = require('./actions');
 const rolelock = require('./rolelock');
+const notices = require('./notices');
 const { store, brandEmbed, recordEvent, truncate, ts, formatDuration } = require('./util');
 
 const DEFAULT_DRILL_MINUTES = 5;
@@ -380,6 +381,47 @@ async function tick() {
     if (guild) await endDrill({ guild, by: 'timer' });
 }
 
+// ---------- real lockdown notice (optional, customisable) ----------
+// Posted in every channel the bot can write in when the server is REALLY locked, and deleted again on unlock.
+// Only sent when a title or message has been set on the dashboard; blank = nothing is posted (the old behaviour).
+function lockdownNoticeEmbed(actor, reason) {
+    const title = notices.pick('lockdown', 'title');
+    const message = notices.pick('lockdown', 'message');
+    if (!title && !message) return null;
+    const vars = { moderator: actor, reason: reason || 'No reason given' };
+    return brandEmbed({
+        title: notices.fill(title || '🔒 Server locked', vars),
+        description: notices.fill(message || 'The server is temporarily locked by staff. Please wait for an announcement.', vars),
+        color: 0xE74C3C,
+        footer: notices.fill(notices.pick('lockdown', 'footer', "OsQarek's Universe • Server lockdown"), vars),
+    });
+}
+
+// Posts in small parallel batches so a real lockdown isn't held up by a long delay between channels.
+async function postNotice(guild, embed) {
+    const targets = postableChannels(guild);
+    const ids = {};
+    for (let i = 0; i < targets.length; i += 5) {
+        await Promise.all(targets.slice(i, i + 5).map(async (ch) => {
+            try { const m = await ch.send({ embeds: [embed], allowedMentions: { parse: [] } }); ids[ch.id] = m.id; } catch { /* no access */ }
+        }));
+    }
+    return ids;
+}
+
+async function deleteNotice(guild, ids) {
+    let deleted = 0;
+    const entries = Object.entries(ids || {});
+    for (let i = 0; i < entries.length; i += 5) {
+        await Promise.all(entries.slice(i, i + 5).map(async ([chId, msgId]) => {
+            const ch = guild.channels.cache.get(chId);
+            if (!ch) return;
+            try { await ch.messages.delete(msgId); deleted++; } catch { /* already deleted */ }
+        }));
+    }
+    return deleted;
+}
+
 // ---------- real server lockdown ----------
 async function lockServer({ guild, actor, reason }) {
     const { logAction, db } = context.get();
@@ -392,7 +434,10 @@ async function lockServer({ guild, actor, reason }) {
     busy = true;
     try {
         const auditReason = truncate(`Server lockdown by ${actor}${reason ? `: ${reason}` : ''}`, 400);
-        d.server = { active: true, since: Date.now(), by: actor, reason: reason || null, saved: {} };
+        // Public notice first (the bot can't post in a channel once @everyone is denied there).
+        const noticeEmbed = lockdownNoticeEmbed(actor, reason);
+        const noticeIds = noticeEmbed ? await postNotice(guild, noticeEmbed) : null;
+        d.server = { active: true, since: Date.now(), by: actor, reason: reason || null, saved: {}, ...(noticeIds ? { notices: noticeIds } : {}) };
         await context.get().safeSave();
         const r = await lockAll(guild, d.server.saved, auditReason);
         const roles = await rolelock.acquire(guild, 'lockdown', { reason: auditReason });
@@ -404,6 +449,7 @@ async function lockServer({ guild, actor, reason }) {
         return { ok: true, msg: [
             `🔒 **Server locked down.** ${r.locked} channel${r.locked === 1 ? '' : 's'} locked for @everyone${r.skipped ? `, ${r.skipped} were already locked` : ''}.`,
             r.failed.length ? `⚠️ Couldn't lock: ${truncate(r.failed.join(', '), 900)}` : '',
+            noticeIds ? `📢 Lockdown notice posted in **${Object.keys(noticeIds).length}** channel${Object.keys(noticeIds).length === 1 ? '' : 's'} (deleted again on unlock).` : '',
             roles.msg,
             'Roles with their own "Send Messages" allow on a channel can still talk there. Unlock with `/mod lockdown scope:Server status:False`.',
         ].filter(Boolean).join('\n') };
@@ -422,6 +468,7 @@ async function unlockServer({ guild, actor }) {
     try {
         const un = await unlockAll(guild, d.server.saved, truncate(`Server unlocked by ${actor}`, 400));
         const roles = await rolelock.release(guild, 'lockdown', { reason: truncate(`Server unlocked by ${actor}`, 400) });
+        const noticesDeleted = d.server.notices ? await deleteNotice(guild, d.server.notices) : 0;
         d.server = { active: false };
         if (d.last && d.last.type === 'lockdown') { d.last.ended = true; d.last.endedAt = Date.now(); d.last.endedBy = actor; }
         recordEvent(db, 'lockdown', `Server unlocked by ${actor} (${un.restored} channels)`);
@@ -429,6 +476,7 @@ async function unlockServer({ guild, actor }) {
         await context.get().safeSave();
         return { ok: true, msg: [
             `🔓 **Server unlocked.** ${un.restored} channel${un.restored === 1 ? '' : 's'} restored to their exact previous permissions (all roles).`,
+            noticesDeleted ? `🧹 Removed the lockdown notice from ${noticesDeleted} channel${noticesDeleted === 1 ? '' : 's'}.` : '',
             un.failed.length ? `⚠️ Couldn't restore: ${truncate(un.failed.join(', '), 900)}` : '',
             roles.msg,
         ].filter(Boolean).join('\n') };
