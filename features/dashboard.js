@@ -125,7 +125,9 @@ function register(ctx, modules) {
         server.lockedCount = Object.keys(st.server.saved || {}).length;
         const lockedChannels = Object.entries(st.channels).map(([id, c]) => ({ id, name: g?.channels.cache.get(id)?.name || id, by: c.by, since: c.since, reason: c.reason }));
         const drills = Object.entries(L.DRILLS).map(([kind, d]) => ({
-            kind, label: d.label, title: d.title,
+            kind, label: d.label, title: L.resolveDrill(kind).title,
+            custom: L.customMessages(kind),
+            defaults: { title: d.title, intro: d.intro.join('\n'), tips: d.tips, footer: d.footer },
             preview: plain(L.drillText(kind, Date.now() + L.DEFAULT_DRILL_MINUTES * 60000)).replace(/\d{2}\/\d{2}\/\d{4}, \d{2}:\d{2}:\d{2}/, `${L.DEFAULT_DRILL_MINUTES} minutes after it starts (set below)`),
         }));
         const last = st.last && { ...st.last, text: st.last.text ? plain(st.last.text) : null };
@@ -133,7 +135,23 @@ function register(ctx, modules) {
             server, busy: st.busy, lockedChannels, drills, last,
             lockable: g ? L.lockableChannels(g).map((c) => ({ id: c.id, name: c.name })) : [],
             defaultMinutes: L.DEFAULT_DRILL_MINUTES, maxMinutes: L.MAX_DRILL_MINUTES,
+            fieldMax: Object.fromEntries(Object.entries(L.MESSAGE_FIELDS).map(([k, v]) => [k, v.max])),
         });
+    });
+
+    // Customise the drill notices. Blank fields fall back to the built-in message; "reset" clears them all.
+    app.post('/lockdown/messages/:kind', checkAuth, async (req, res) => {
+        const kind = req.params.kind;
+        if (!L.DRILLS[kind]) return res.status(400).send('Unknown drill');
+        if (req.body?.reset) {
+            L.resetDrillMessages(kind);
+            await safeSave();
+            return back(res, '/lockdown', `${L.DRILLS[kind].label} message reset to the default`);
+        }
+        const r = L.setDrillMessages(kind, req.body || {});
+        if (!r.ok) return back(res, '/lockdown', `❌ ${r.error}`);
+        await safeSave();
+        back(res, '/lockdown', r.custom.length ? `${L.DRILLS[kind].label} message saved (blank fields use the default)` : `${L.DRILLS[kind].label} message is using the default`);
     });
 
     app.post('/lockdown/drill/end', checkAuth, async (req, res) => {

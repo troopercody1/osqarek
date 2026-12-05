@@ -5,6 +5,8 @@
 //   /drill end                       – ends a running drill early
 //   /mod lockdown scope:Server       – really locks / unlocks every text channel for @everyone (every role's saved perms are restored)
 //   /mod lockdown scope:Channel      – really locks / unlocks one channel (the `channel` option, default: the current one)
+// The drill notices (title, message, tip line, footer) can be customised from the dashboard Lockdown page; any field
+// left blank falls back to the built-in text in DRILLS below.
 // Drills and server lockdowns ALSO back up and strip every role's message permissions (features/rolelock.js) and
 // restore them exactly when they end. Single-channel lockdowns don't touch roles.
 // Everything is implemented as core functions so the slash commands and the dashboard share the same code.
@@ -52,28 +54,89 @@ const DRILLS = {
     },
 };
 
-function drillDescription(kind, endsAt) {
+// ---------- custom drill messages ----------
+// Stored in db.lockdown.messages[kind] = { title, intro, tips, footer, showMeaning }. showMeaning is only stored when it is
+// switched OFF (it hides the "What this means for you" block); the default is on. Any field that is missing or blank uses the
+// built-in text from DRILLS, so clearing a box (or "Reset to default") always brings the old message back.
+const MESSAGE_FIELDS = {
+    title: { label: 'Title', max: 200 },
+    intro: { label: 'Message', max: 1500 },
+    tips: { label: 'Tip line', max: 500 },
+    footer: { label: 'Footer', max: 150 },
+};
+
+function customMessages(kind) {
+    const { db } = context.get();
+    const all = store(db, 'lockdown', { server: { active: false }, channels: {}, last: null }).messages || {};
+    return all[kind] || {};
+}
+
+// The message actually used for a drill: custom fields where set, otherwise the defaults.
+function resolveDrill(kind) {
     const d = DRILLS[kind];
-    return [
-        ...d.intro,
-        '',
+    const c = customMessages(kind);
+    const pick = (v) => (typeof v === 'string' && v.trim() ? v.trim() : null);
+    const intro = pick(c.intro);
+    return {
+        ...d,
+        title: pick(c.title) || d.title,
+        intro: intro ? intro.split(/\r?\n/) : d.intro,
+        tips: pick(c.tips) || d.tips,
+        footer: pick(c.footer) || d.footer,
+        showMeaning: c.showMeaning !== false,
+    };
+}
+
+// Saves the submitted fields for one drill. Blank fields are dropped so they fall back to the default.
+function setDrillMessages(kind, fields) {
+    if (!DRILLS[kind]) return { ok: false, error: 'Unknown drill.' };
+    const { db } = context.get();
+    const d = data();
+    const clean = {};
+    for (const [key, meta] of Object.entries(MESSAGE_FIELDS)) {
+        const v = String(fields?.[key] ?? '').replace(/\r\n/g, '\n').trim();
+        if (!v) continue;
+        if (v.length > meta.max) return { ok: false, error: `${meta.label} is too long (max ${meta.max} characters).` };
+        clean[key] = v;
+    }
+    // "What this means for you" toggle. A browser leaves an unticked checkbox out of the form, so the form also sends
+    // meaningSubmitted=1 to tell "unticked" apart from "field not sent" (API callers can pass showMeaning: false).
+    const on = (v) => v === true || v === 'on' || v === 'true' || v === '1';
+    const hide = fields?.showMeaning === false || fields?.showMeaning === 'false' || (fields?.meaningSubmitted && !on(fields?.showMeaning));
+    if (hide) clean.showMeaning = false;
+    d.messages = d.messages || {};
+    if (Object.keys(clean).length) d.messages[kind] = clean; else delete d.messages[kind];
+    return { ok: true, custom: Object.keys(clean) };
+}
+
+function resetDrillMessages(kind) {
+    if (!DRILLS[kind]) return { ok: false, error: 'Unknown drill.' };
+    const d = data();
+    if (d.messages) delete d.messages[kind];
+    return { ok: true };
+}
+
+function drillDescription(kind, endsAt) {
+    const d = resolveDrill(kind);
+    // The "What this means for you" block (locked / restore time / message deleted) can be switched off per drill;
+    // the tip line and the closing line are kept either way.
+    const meaning = d.showMeaning ? [
         '**What this means for you:**',
         '• The server is **temporarily locked** (read-only) while the drill runs — that is part of the drill.',
         `• Everything is restored automatically **${ts(endsAt)}** and **this message will be deleted** when the drill ends.`,
         `• ${d.tips}`,
-        '',
-        '*Drill only — nothing is permanent.*',
-    ].join('\n');
+    ] : [d.tips];
+    return [...d.intro, '', ...meaning, '', '*Drill only — nothing is permanent.*'].join('\n');
 }
 
 function drillEmbed(kind, endsAt) {
-    const d = DRILLS[kind];
+    const d = resolveDrill(kind);
     return brandEmbed({ title: d.title, description: drillDescription(kind, endsAt), color: d.color, footer: d.footer });
 }
 
 // Plain-text copy (what gets DMed to whoever ran the drill).
 function drillText(kind, endsAt) {
-    const d = DRILLS[kind];
+    const d = resolveDrill(kind);
     return `**${d.title}**\n\n${drillDescription(kind, endsAt)}\n\n_${d.footer}_`;
 }
 
@@ -456,5 +519,5 @@ const definitions = [
 module.exports = {
     commands, definitions, tick, status,
     startDrill, endDrill, lockServer, unlockServer, lockChannel, unlockChannel,
-    lockableChannels, DRILLS, drillText, DEFAULT_DRILL_MINUTES, MAX_DRILL_MINUTES,
+    lockableChannels, DRILLS, drillText, resolveDrill, customMessages, setDrillMessages, resetDrillMessages, MESSAGE_FIELDS, DEFAULT_DRILL_MINUTES, MAX_DRILL_MINUTES,
 };

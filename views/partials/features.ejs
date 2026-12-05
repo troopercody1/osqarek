@@ -176,6 +176,23 @@ const roleSel = (name, optional) => '<select name="' + name + '"' + (optional ? 
             <div style="background:#171337;border:1px solid #2a2561;border-radius:6px;padding:12px;white-space:pre-wrap;color:#f3f1ff;font-size:.85rem"><b><%= d.title %></b>
 
 <%= d.preview %></div>
+            <details style="margin-top:12px">
+                <summary style="cursor:pointer;color:#a58bff">✏️ Customise this message<%= Object.keys(d.custom).length ? ' (custom: ' + Object.keys(d.custom).map(k => k === 'showMeaning' ? 'meaning section off' : k).join(', ') + ')' : '' %></summary>
+                <form action="/lockdown/messages/<%= d.kind %>" method="POST" class="fx-form" style="display:block;margin-top:10px">
+                    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                    <p class="fx-small">Leave a box empty to use the default shown in it as a hint. The &ldquo;What this means for you&rdquo; section (server locked, restore time, message deleted) is added after your message unless you untick it below.</p>
+                    <div class="wide"><label>Title</label><input name="title" maxlength="<%= fx_.fieldMax.title %>" value="<%= d.custom.title || '' %>" placeholder="<%= d.defaults.title %>"></div>
+                    <div class="wide"><label>Message (one paragraph per line)</label><textarea name="intro" rows="4" maxlength="<%= fx_.fieldMax.intro %>" placeholder="<%= d.defaults.intro %>"><%= d.custom.intro || '' %></textarea></div>
+                    <div class="wide"><label>Tip line</label><input name="tips" maxlength="<%= fx_.fieldMax.tips %>" value="<%= d.custom.tips || '' %>" placeholder="<%= d.defaults.tips %>"></div>
+                    <div class="wide"><label>Footer</label><input name="footer" maxlength="<%= fx_.fieldMax.footer %>" value="<%= d.custom.footer || '' %>" placeholder="<%= d.defaults.footer %>"></div>
+                    <div class="wide"><label style="display:flex;gap:8px;align-items:center"><input type="hidden" name="meaningSubmitted" value="1"><input type="checkbox" name="showMeaning" value="on" <%= d.custom.showMeaning === false ? '' : 'checked' %>> Include the &ldquo;What this means for you&rdquo; section</label>
+                        <p class="fx-small" style="margin:4px 0 0">Untick to hide the locked / restore-time / message-deleted bullets. The tip line and the &ldquo;Drill only&rdquo; line still show.</p></div>
+                    <div class="fx-inline">
+                        <button class="fx-btn" type="submit">💾 Save message</button>
+                        <button class="fx-btn" type="submit" name="reset" value="1" onclick="return confirm('Reset this message to the default?');">↩ Reset to default</button>
+                    </div>
+                </form>
+            </details>
             <form action="/lockdown/drill/<%= d.kind %>" method="POST" class="fx-inline" style="margin-top:12px" onsubmit="return confirm('Start the <%= d.label.toLowerCase() %>? It will post in every channel and lock the server until it ends.');"><input type="hidden" name="_csrf" value="<%= csrfToken %>">
                 <label class="fx-small">Length (minutes)</label>
                 <input type="number" name="minutes" min="1" max="<%= fx_.maxMinutes %>" value="<%= fx_.defaultMinutes %>" style="width:90px">
